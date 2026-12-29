@@ -15,6 +15,29 @@
       <canvas id="reef-canvas" aria-hidden="true"></canvas>
       <div class="vignette" aria-hidden="true"></div>
 
+      <!-- Compact Top-Center Mission Status HUD -->
+      <section class="status-hub" id="status-hub" aria-label="Mission status hub">
+        <div class="hub-cell">
+          <span class="hub-k">Blueprint</span>
+          <span class="hub-v" id="hub-bp-val">0%</span>
+        </div>
+        <div class="hub-divider" aria-hidden="true"></div>
+        <div class="hub-cell">
+          <span class="hub-k">Objectives</span>
+          <span class="hub-v" id="hub-obj-val">Echo 0/4 · Relay 0/3</span>
+        </div>
+        <div class="hub-divider" aria-hidden="true"></div>
+        <div class="hub-cell">
+          <span class="hub-k">Status</span>
+          <span class="hub-v" id="hub-act-val">Idle</span>
+        </div>
+        <div class="hub-divider" aria-hidden="true"></div>
+        <div class="hub-cell hub-sentry">
+          <span class="hub-dot" id="hub-sentry-dot" aria-hidden="true"></span>
+          <span class="hub-v" id="hub-sentry-val">Patrol</span>
+        </div>
+      </section>
+
       <header class="hud-title" id="hud-title">
         <span class="eyebrow">Submerged Ruins · Sector IV</span>
         <h1>Abyssal Sanctum</h1>

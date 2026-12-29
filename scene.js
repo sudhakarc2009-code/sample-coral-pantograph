@@ -3202,9 +3202,10 @@
           s.state = "patrol";
         }
       } else {
-        // Continuous smooth parametric patrol path
+        // Continuous smooth parametric patrol path (speeds up subtly on higher stages)
+        const stageSpeedMult = Math.min(1 + (gameState.stage - 1) * 0.14, 1.75);
         s.alertLevel = Math.max(0, s.alertLevel - dt * 0.28);
-        s.pathT += s.pathSpeed * dt;
+        s.pathT += s.pathSpeed * stageSpeedMult * dt;
         const target = sampleSentryPath(s);
         const dx = target.x - s.x;
         const dy = target.y - s.y;
@@ -3438,6 +3439,60 @@
   const PLAYER_RADIUS = 18;
   const SENTRY_RADIUS = 18;
   const collisionPings = [];
+  const feedbackFx = []; // floating success/error rings & labels
+  const statusHubEl = document.getElementById("status-hub");
+  let hubFlashTimer = null;
+
+  function triggerFeedback(kind, x, y, message) {
+    const isOk = kind === "success";
+    const col = isOk ? [52, 245, 162] : [255, 84, 138];
+    const rim = isOk ? [185, 255, 232] : [255, 182, 206];
+
+    feedbackFx.push({
+      x,
+      y,
+      col,
+      rim,
+      isOk,
+      message,
+      age: 0,
+      maxAge: isOk ? 1.55 : 1.35,
+    });
+    if (feedbackFx.length > 8) feedbackFx.shift();
+
+    // Burst glowing feedback particle sparks
+    const count = isOk ? 16 : 12;
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.25;
+      const spd = (isOk ? 48 : 38) + Math.random() * 68;
+      burstSpores.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - (isOk ? 18 : 6),
+        r: 1.8 + Math.random() * 2.6,
+        life: 0,
+        maxLife: 0.75 + Math.random() * 0.65,
+        paletteIdx: 0,
+        rgb: i % 2 === 0 ? col : rim,
+      });
+    }
+
+    // Animate top-center Status HUD border flash / shake
+    if (statusHubEl) {
+      statusHubEl.classList.remove("is-success", "is-error");
+      void statusHubEl.offsetWidth; // restart animation cleanly
+      statusHubEl.classList.add(isOk ? "is-success" : "is-error");
+      clearTimeout(hubFlashTimer);
+      hubFlashTimer = setTimeout(() => {
+        statusHubEl.classList.remove("is-success", "is-error");
+      }, 620);
+    }
+
+    // Play matching synthesized Web Audio feedback (when sound is enabled)
+    if (isOk) playMechSound("success");
+    else playWarningSound();
+  }
 
   // Solid environmental stone pylon & ledge obstacle hitboxes (matching painted masonry)
   const envObstacles = [
@@ -3473,10 +3528,14 @@
   }
 
   function resolveCollisions(dt) {
-    // Update subtle collision flash ripples
+    // Update subtle collision flash ripples & feedback fx
     for (let i = collisionPings.length - 1; i >= 0; i--) {
       collisionPings[i].age += dt;
       if (collisionPings[i].age >= collisionPings[i].maxAge) collisionPings.splice(i, 1);
+    }
+    for (let i = feedbackFx.length - 1; i >= 0; i--) {
+      feedbackFx[i].age += dt;
+      if (feedbackFx[i].age >= feedbackFx[i].maxAge) feedbackFx.splice(i, 1);
     }
 
     // 1. Player vs Environmental stone obstacles (pylons & terrace floor)
@@ -3552,6 +3611,7 @@
         s.investigateY = player.y;
         addCollisionPing(s.x + nx * SENTRY_RADIUS, s.y + ny * SENTRY_RADIUS, [255, 84, 138]);
         emitDetection("PLAYER", "CONTACT", s.x, s.y, 480, 1.1, 350);
+        triggerFeedback("error", s.x, s.y - 18, "✕ DETECTED");
       }
     }
   }
@@ -3593,20 +3653,28 @@
       seqProgress++;
       addCollisionPing(sw.x, sw.y, sw.rgb);
       emitDetection("MECH", `${sw.label} (${seqProgress}/3)`, sw.x, sw.y, 400, 0.65);
+      triggerFeedback("success", sw.x, sw.y - 24, `✓ ${sw.label}`);
       playPulseChime(0.45 + seqProgress * 0.16);
       spawnPulse(sw.x, sw.y, 0.65);
 
       if (seqProgress >= patternSequence.length) {
         seqComplete = true;
+        triggerFeedback("success", 800, 412, "✓ PATTERN LINKED");
         spawnPulse(800, 412, 1.55);
         playPulseChime(0.92);
         setTimeout(() => playPulseChime(0.72), 200);
+        // Smoothly escalate to the next puzzle stage after a short celebration beat
+        setTimeout(() => {
+          resetSwitchSequence();
+          advanceStage();
+        }, 2800);
       }
     } else {
       // Out of sequence: brief amber/crimson reset flash
       seqErrorFlash = 1.0;
       addCollisionPing(sw.x, sw.y, [255, 84, 138]);
       emitDetection("MECH", "WRONG ORDER", sw.x, sw.y, 480, 0.95);
+      triggerFeedback("error", sw.x, sw.y - 24, "✕ WRONG ORDER");
       resetSwitchSequence();
       playPulseChime(0.18);
     }
@@ -3728,7 +3796,7 @@
   }
 
   function renderCollisionPings(px, py) {
-    if (collisionPings.length === 0) return;
+    if (collisionPings.length === 0 && feedbackFx.length === 0) return;
     ctx.save();
     ctx.translate(px, py);
     ctx.globalCompositeOperation = "lighter";
@@ -3740,12 +3808,41 @@
       ctx.arc(cp.x, cp.y, 6 + (1 - k) * 20, 0, Math.PI * 2);
       ctx.stroke();
     }
+
+    // Glowing success / error floating rings & labels
+    for (const fx of feedbackFx) {
+      const t = fx.age / fx.maxAge;
+      const k = 1 - t;
+      const floatY = fx.y - t * 34;
+      const ringR = 14 + easeInOutCubic(Math.min(1, t * 1.4)) * (fx.isOk ? 68 : 48);
+
+      drawGlow(ctx, fx.x, fx.y, ringR * 1.1, fx.col, k * 0.34);
+      ctx.strokeStyle = rgba(fx.col, k * 0.9);
+      ctx.lineWidth = (fx.isOk ? 2.6 : 2.2) * k;
+      ctx.beginPath();
+      ctx.arc(fx.x, fx.y, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.font = "700 11.5px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = rgba(fx.rim, clamp(k * 1.25, 0, 1));
+      ctx.fillText(fx.message, fx.x, floatY);
+    }
     ctx.restore();
   }
 
+  function advanceStage() {
+    gameState.stage = Math.min(gameState.stage + 1, 6);
+    const nextPat = projPatternOrder[(gameState.stage - 1) % projPatternOrder.length];
+    setProjectionPattern(nextPat);
+    triggerFeedback("success", 800, 380, `★ STAGE ${gameState.stage}`);
+    spawnPulse(800, 412, 1.45);
+  }
+
   function updateTideBarriers(dt, time) {
+    const barrierSpeedMult = Math.min(1 + (gameState.stage - 1) * 0.16, 1.85);
     for (const tb of tideBarriers) {
-      const u = ((time + tb.phase) % tb.cycle) / tb.cycle;
+      const u = ((time * barrierSpeedMult + tb.phase) % tb.cycle) / tb.cycle;
       let target = 0;
       let dissolving = false;
       tb.warning = 0;
@@ -6227,6 +6324,7 @@
   // =========================================================================
 
   const gameState = {
+    stage: 1,
     trackingAccuracy: 0,
     trackingCoverage: 0,
     puzzleCompletion: {
@@ -6301,6 +6399,41 @@
     gameState.sentryAlert.state = topState;
     gameState.sentryAlert.soundLevel = Number(soundLevel.toFixed(2));
     gameState.sentryAlert.alertedCount = alertedCount;
+
+    // 5. Sync live Top-Center Mission Status HUD
+    const hubBpVal = document.getElementById("hub-bp-val");
+    const hubObjVal = document.getElementById("hub-obj-val");
+    const hubActVal = document.getElementById("hub-act-val");
+    const hubSentryVal = document.getElementById("hub-sentry-val");
+    const hubSentryDot = document.getElementById("hub-sentry-dot");
+
+    if (hubBpVal) {
+      hubBpVal.textContent = `${gameState.puzzleCompletion.overallPct}%`;
+    }
+    if (hubObjVal) {
+      hubObjVal.textContent = `Echo ${echoesFound}/${echoes.length} · Relay ${seqProgress}/${patternSequence.length}`;
+    }
+    if (hubActVal) {
+      let statusLabel = "Idle";
+      if (panto.draggingNode) statusLabel = "Dragging Hub";
+      else if (tracer.active && tracer.drawing) statusLabel = "Tracing";
+      else if (tracer.active) statusLabel = "Trace Mode";
+      else if (player.dashTimer > 0) statusLabel = "Dashing";
+      else if (isStealthActive()) statusLabel = "Stealth";
+      else if (seqComplete) statusLabel = "Sequence Done";
+      else if (speed > 28) statusLabel = "Swimming";
+      hubActVal.textContent = statusLabel;
+    }
+    if (hubSentryVal && hubSentryDot) {
+      hubSentryVal.textContent =
+        topState === "alert"
+          ? `Alert (${alertedCount})`
+          : topState === "curious"
+            ? "Curious"
+            : "Patrol";
+      hubSentryDot.classList.toggle("is-alert", topState === "alert");
+      hubSentryDot.classList.toggle("is-curious", topState === "curious");
+    }
   }
 
   let paused = false;
@@ -6771,6 +6904,55 @@
     g.connect(audioGain);
     osc.start(now);
     osc.stop(now + 2.0);
+  }
+
+  function playMechSound(kind = "lock") {
+    if (!audioEnabled || !audioCtx || audioCtx.state !== "running") return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.type = kind === "tick" ? "triangle" : "sine";
+    if (kind === "success") {
+      osc.frequency.setValueAtTime(220, now);
+      osc.frequency.exponentialRampToValueAtTime(440, now + 0.14);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(0.08, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+    } else {
+      osc.frequency.setValueAtTime(160, now);
+      osc.frequency.exponentialRampToValueAtTime(92, now + 0.09);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(0.055, now + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+    }
+    osc.connect(g);
+    g.connect(audioGain);
+    osc.start(now);
+    osc.stop(now + 0.32);
+  }
+
+  function playWarningSound() {
+    if (!audioEnabled || !audioCtx || audioCtx.state !== "running") return;
+    const now = audioCtx.currentTime;
+    for (let i = 0; i < 2; i++) {
+      const t = now + i * 0.14;
+      const osc = audioCtx.createOscillator();
+      osc.type = "sawtooth";
+      const lpf = audioCtx.createBiquadFilter();
+      lpf.type = "lowpass";
+      lpf.frequency.value = 680;
+      const g = audioCtx.createGain();
+      osc.frequency.setValueAtTime(260 - i * 48, t);
+      osc.frequency.exponentialRampToValueAtTime(160 - i * 32, t + 0.11);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.05, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+      osc.connect(lpf);
+      lpf.connect(g);
+      g.connect(audioGain);
+      osc.start(t);
+      osc.stop(t + 0.13);
+    }
   }
 
   function toggleAudio() {

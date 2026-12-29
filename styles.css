@@ -321,9 +321,10 @@ button:focus-visible {
 body.hud-hidden .hud-title,
 body.hud-hidden .hud-controls,
 body.hud-hidden .panto-panel,
-body.hud-hidden .blueprint-card {
+body.hud-hidden .blueprint-card,
+body.hud-hidden .status-hub {
   opacity: 0;
-  transform: translateY(10px);
+  transform: translateY(-8px);
   pointer-events: none;
 }
 
@@ -346,6 +347,106 @@ body.hud-hidden .hud-restore:hover {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+/* Top-Center Mission Status HUD */
+.status-hub {
+  position: absolute;
+  top: clamp(12px, 2vh, 20px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 15px;
+  border-radius: 999px;
+  background: rgba(4, 18, 36, 0.56);
+  border: 1px solid rgba(108, 212, 245, 0.24);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow:
+    0 10px 28px rgba(0, 6, 16, 0.42),
+    inset 0 1px 0 rgba(210, 245, 255, 0.1);
+  pointer-events: none;
+  z-index: 4;
+  transition: opacity 0.45s ease, transform 0.45s ease;
+}
+
+.status-hub.is-success {
+  border-color: rgba(52, 245, 162, 0.78);
+  box-shadow:
+    0 10px 30px rgba(0, 6, 16, 0.48),
+    0 0 22px rgba(52, 245, 162, 0.42);
+}
+
+.status-hub.is-error {
+  border-color: rgba(255, 84, 138, 0.85);
+  box-shadow:
+    0 10px 30px rgba(0, 6, 16, 0.48),
+    0 0 24px rgba(255, 84, 138, 0.52);
+  animation: hub-shake 0.36s ease;
+}
+
+@keyframes hub-shake {
+  0%, 100% { transform: translateX(-50%); }
+  22% { transform: translateX(calc(-50% - 7px)); }
+  45% { transform: translateX(calc(-50% + 7px)); }
+  68% { transform: translateX(calc(-50% - 4px)); }
+  88% { transform: translateX(calc(-50% + 4px)); }
+}
+
+.hub-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.15;
+}
+
+.hub-k {
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(154, 214, 238, 0.68);
+}
+
+.hub-v {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: rgba(232, 248, 255, 0.94);
+  white-space: nowrap;
+}
+
+.hub-divider {
+  width: 1px;
+  height: 20px;
+  background: rgba(108, 212, 245, 0.2);
+}
+
+.hub-sentry {
+  flex-direction: row;
+  gap: 6px;
+}
+
+.hub-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #34f5a2;
+  box-shadow: 0 0 8px rgba(52, 245, 162, 0.75);
+  transition: background-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.hub-dot.is-curious {
+  background: #ffc65c;
+  box-shadow: 0 0 10px rgba(255, 198, 92, 0.85);
+}
+
+.hub-dot.is-alert {
+  background: #ff548a;
+  box-shadow: 0 0 12px rgba(255, 84, 138, 0.95);
 }
 
 /* Miniature Geometric Blueprint Card */
