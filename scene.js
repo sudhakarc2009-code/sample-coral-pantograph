@@ -2667,10 +2667,10 @@
       ctx.fill();
     }
 
-    // 2. Burst spores from pulse clicks
+    // 2. Burst spores from pulse clicks & reactive corals
     for (const b of burstSpores) {
       const k = 1 - b.life / b.maxLife;
-      const col = activeMood.coralPalette[b.paletteIdx];
+      const col = b.rgb || activeMood.coralPalette[b.paletteIdx];
       drawGlow(ctx, b.x + px * 0.8, b.y + py * 0.8, b.r * 5, col, k * 0.45);
       ctx.fillStyle = rgba(lerpRGB(col, [255, 255, 255], 0.55), k * 0.9);
       ctx.beginPath();
@@ -2890,12 +2890,132 @@
   };
 
   // Discoverable glowing sanctuary echo rings tucked across the reef
+  // Dedicated bioluminescent colors: Blue, Cyan, Purple, Green
   const echoes = [
-    { id: 0, x: 432, y: 405, r: 22, found: false, pulse: 0, phase: 0.2, paletteIdx: 0 },
-    { id: 1, x: 800, y: 402, r: 24, found: false, pulse: 0, phase: 1.7, paletteIdx: 2 },
-    { id: 2, x: 1188, y: 368, r: 22, found: false, pulse: 0, phase: 3.1, paletteIdx: 1 },
-    { id: 3, x: 1002, y: 616, r: 21, found: false, pulse: 0, phase: 4.5, paletteIdx: 5 },
+    { id: 0, x: 432, y: 405, r: 22, found: false, pulse: 0, phase: 0.2, paletteIdx: 0, glowRgb: [58, 134, 255], rimRgb: [130, 206, 255], name: "BLUE" },
+    { id: 1, x: 800, y: 402, r: 24, found: false, pulse: 0, phase: 1.7, paletteIdx: 2, glowRgb: [32, 240, 255], rimRgb: [168, 252, 255], name: "CYAN" },
+    { id: 2, x: 1188, y: 368, r: 22, found: false, pulse: 0, phase: 3.1, paletteIdx: 1, glowRgb: [192, 92, 255], rimRgb: [232, 168, 255], name: "PURPLE" },
+    { id: 3, x: 1002, y: 616, r: 21, found: false, pulse: 0, phase: 4.5, paletteIdx: 5, glowRgb: [52, 245, 162], rimRgb: [162, 255, 214], name: "GREEN" },
   ];
+
+  // Interactive coral structures along the reef that bloom & glow when the player approaches
+  const reactiveCorals = [
+    { x: 486, y: 506, size: 32, kind: "lotus", activation: 0, phase: 0.4, sparkTimer: 0, rgb: [58, 134, 255], rimRgb: [130, 210, 255] },     // Blue
+    { x: 562, y: 668, size: 28, kind: "fan", activation: 0, phase: 1.3, sparkTimer: 0, rgb: [52, 245, 162], rimRgb: [165, 255, 215] },       // Green
+    { x: 654, y: 664, size: 30, kind: "lotus", activation: 0, phase: 2.1, sparkTimer: 0, rgb: [32, 240, 255], rimRgb: [175, 252, 255] },     // Cyan
+    { x: 944, y: 662, size: 30, kind: "lotus", activation: 0, phase: 3.0, sparkTimer: 0, rgb: [192, 92, 255], rimRgb: [235, 175, 255] },     // Purple
+    { x: 1044, y: 654, size: 27, kind: "fan", activation: 0, phase: 3.8, sparkTimer: 0, rgb: [58, 134, 255], rimRgb: [140, 215, 255] },      // Blue
+    { x: 1126, y: 472, size: 32, kind: "lotus", activation: 0, phase: 4.7, sparkTimer: 0, rgb: [52, 245, 162], rimRgb: [168, 255, 218] },    // Green
+  ];
+
+  function updateReactiveCorals(dt, time) {
+    for (const rc of reactiveCorals) {
+      const dist = Math.hypot(player.x - rc.x, player.y - rc.y);
+      const wave = pulseEnergyAt(rc.x, rc.y);
+      const prox = dist < 175 ? clamp(1 - dist / 175, 0, 1) : 0;
+      const target = clamp(Math.max(prox * 1.15, wave * 0.9), 0, 1);
+      const rate = target > rc.activation ? 5.2 : 1.9;
+      rc.activation = lerp(rc.activation, target, 1 - Math.exp(-dt * rate));
+
+      // Emit rising glowing bioluminescent spores when awakened by the player
+      if (rc.activation > 0.28) {
+        rc.sparkTimer -= dt * (0.8 + rc.activation * 1.8);
+        if (rc.sparkTimer <= 0) {
+          rc.sparkTimer = 0.22 + Math.random() * 0.2;
+          burstSpores.push({
+            x: rc.x + (Math.random() - 0.5) * rc.size * 1.2,
+            y: rc.y - 6 - Math.random() * 14,
+            vx: (Math.random() - 0.5) * 26,
+            vy: -(24 + Math.random() * 34),
+            r: 1.6 + Math.random() * 2.2,
+            life: 0,
+            maxLife: 1.1 + Math.random() * 0.9,
+            paletteIdx: 0,
+            rgb: rc.rimRgb,
+          });
+        }
+      }
+    }
+  }
+
+  function renderReactiveCorals(time, px, py) {
+    ctx.save();
+    ctx.translate(px, py);
+    for (const rc of reactiveCorals) {
+      const act = rc.activation;
+      const breath = 0.55 + 0.45 * Math.sin(time * (1.8 + act * 2.8) + rc.phase);
+      const glowRadius = rc.size * (2.5 + act * 2.8);
+      const glowAlpha = clamp((0.18 + act * 0.52) * (0.75 + 0.25 * breath) * activeMood.glowBoost, 0.12, 0.85);
+
+      // Soft multi-layered color aura
+      drawGlow(ctx, rc.x, rc.y - rc.size * 0.45, glowRadius, rc.rgb, glowAlpha * 0.72);
+      if (act > 0.15) {
+        drawGlow(ctx, rc.x, rc.y - rc.size * 0.55, rc.size * (1.4 + act * 1.2), rc.rimRgb, act * 0.42);
+      }
+
+      // Subtle expanding activation ring right above the coral when close
+      if (act > 0.18) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        const ringR = rc.size * (0.65 + ((time * 0.85 + rc.phase) % 1) * (1.1 + act * 0.9));
+        ctx.strokeStyle = rgba(rc.rimRgb, act * 0.34 * (1 - ((time * 0.85 + rc.phase) % 1)));
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(rc.x, rc.y - rc.size * 0.45, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.translate(rc.x, rc.y);
+
+      const petals = rc.kind === "lotus" ? 7 : 6;
+      const openSpread = 0.48 + act * 0.62; // Petals unfurl outward as player approaches!
+      const lenScale = 0.82 + act * 0.32 + Math.sin(time * 2.2 + rc.phase) * 0.04;
+
+      for (let i = 0; i < petals; i++) {
+        const frac = i / (petals - 1) - 0.5;
+        const sway = Math.sin(time * 1.6 + rc.phase + i * 0.55) * 0.08;
+        const ang = frac * Math.PI * openSpread + sway;
+        const pLen = rc.size * lenScale * (1 - Math.abs(frac) * 0.28);
+
+        ctx.save();
+        ctx.rotate(ang);
+        const grad = ctx.createLinearGradient(0, 0, 0, -pLen);
+        grad.addColorStop(0, rgba(lerpRGB([8, 26, 48], rc.rgb, 0.45 + act * 0.45), 0.92));
+        grad.addColorStop(0.6, rgba(rc.rgb, 0.72 + act * 0.25));
+        grad.addColorStop(1, rgba(rc.rimRgb, 0.88 + act * 0.12));
+
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(0, 2);
+        if (rc.kind === "lotus") {
+          ctx.quadraticCurveTo(-8.5 - act * 2.5, -pLen * 0.45, 0, -pLen);
+          ctx.quadraticCurveTo(8.5 + act * 2.5, -pLen * 0.45, 0, 2);
+        } else {
+          ctx.quadraticCurveTo(-4.5, -pLen * 0.65, 0, -pLen);
+          ctx.quadraticCurveTo(4.5, -pLen * 0.65, 0, 2);
+        }
+        ctx.fill();
+
+        // Luminous glowing tip bead
+        ctx.fillStyle = rgba([245, 255, 255], 0.55 + act * 0.45);
+        ctx.beginPath();
+        ctx.arc(0, -pLen, 2.0 + act * 2.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Glowing heart core at base of coral
+      ctx.fillStyle = rgba(lerpRGB(rc.rgb, [255, 255, 255], 0.45 + act * 0.45), 0.72 + act * 0.28);
+      ctx.beginPath();
+      ctx.arc(0, -6, 5.5 + act * 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+    ctx.restore();
+  }
   const echoDots = Array.from(document.querySelectorAll(".echo-dot"));
   const echoLabel = document.getElementById("echo-label");
   const echoContainer = document.getElementById("echo-dots");
@@ -3114,16 +3234,22 @@
     ctx.save();
     ctx.translate(px, py);
     for (const ec of echoes) {
-      const col = activeMood.coralPalette[ec.paletteIdx];
+      const col = ec.glowRgb || activeMood.coralPalette[ec.paletteIdx];
+      const rim = ec.rimRgb || lerpRGB(col, [255, 255, 255], 0.65);
       const bob = Math.sin(time * 1.4 + ec.phase) * 6;
       const ex = ec.x;
       const ey = ec.y + bob;
-      const spin = time * (ec.found ? 0.9 : 0.45) + ec.phase;
+      const spin = time * (ec.found ? 0.95 : 0.48) + ec.phase;
+      const proxDist = Math.hypot(player.x - ec.x, player.y - ec.y);
+      const prox = proxDist < 190 ? clamp(1 - proxDist / 190, 0, 1) : 0;
 
       const glowStrength = ec.found
-        ? 0.24 + ec.pulse * 0.35
-        : 0.34 + 0.16 * Math.sin(time * 2.2 + ec.phase);
-      drawGlow(ctx, ex, ey, ec.r * (ec.found ? 3.2 : 3.8), col, glowStrength * activeMood.glowBoost);
+        ? 0.34 + ec.pulse * 0.42 + prox * 0.22
+        : 0.46 + 0.18 * Math.sin(time * 2.2 + ec.phase) + prox * 0.38;
+
+      // Multi-layered glowing blue / cyan / purple / green objective aura
+      drawGlow(ctx, ex, ey, ec.r * (ec.found ? 4.4 : 5.2 + prox * 1.4), col, glowStrength * 0.68 * activeMood.glowBoost);
+      drawGlow(ctx, ex, ey, ec.r * 2.1, rim, glowStrength * 0.55 * activeMood.glowBoost);
 
       ctx.save();
       ctx.translate(ex, ey);
@@ -3132,22 +3258,45 @@
       // Rotating arcane outer ring
       ctx.save();
       ctx.rotate(spin);
-      ctx.strokeStyle = rgba(col, ec.found ? 0.45 : 0.82);
-      ctx.lineWidth = ec.found ? 1.5 : 2.1;
-      ctx.setLineDash(ec.found ? [8, 8] : [14, 9]);
+      ctx.strokeStyle = rgba(col, ec.found ? 0.58 : 0.92);
+      ctx.lineWidth = ec.found ? 1.8 : 2.5;
+      ctx.setLineDash(ec.found ? [10, 7] : [14, 8]);
       ctx.beginPath();
-      ctx.arc(0, 0, ec.r, 0, Math.PI * 2);
+      ctx.arc(0, 0, ec.r + prox * 4, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
 
+      // Counter-rotating inner rim ring
+      ctx.save();
+      ctx.rotate(-spin * 1.4);
+      ctx.strokeStyle = rgba(rim, ec.found ? 0.42 : 0.72);
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([6, 8]);
+      ctx.beginPath();
+      ctx.arc(0, 0, ec.r * 0.66, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Orbiting tiny bioluminescent sparks around the objective
+      const orbCount = 3;
+      for (let i = 0; i < orbCount; i++) {
+        const a = spin * 1.8 + (Math.PI * 2 * i) / orbCount;
+        const ox = Math.cos(a) * (ec.r + 7 + prox * 5);
+        const oy = Math.sin(a) * (ec.r + 7 + prox * 5);
+        ctx.fillStyle = rgba(rim, ec.found ? 0.65 : 0.92);
+        ctx.beginPath();
+        ctx.arc(ox, oy, ec.found ? 2.0 : 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       // Inner diamond echo core
-      const coreR = ec.found ? 5.5 : 8 + Math.sin(time * 3 + ec.phase) * 1.6;
-      ctx.fillStyle = rgba(lerpRGB(col, [255, 255, 255], ec.found ? 0.35 : 0.72), ec.found ? 0.55 : 0.94);
+      const coreR = ec.found ? 6.5 : 9 + Math.sin(time * 3 + ec.phase) * 1.8;
+      ctx.fillStyle = rgba(lerpRGB(col, [255, 255, 255], ec.found ? 0.45 : 0.76), ec.found ? 0.68 : 0.96);
       ctx.beginPath();
       ctx.moveTo(0, -coreR);
-      ctx.lineTo(coreR * 0.7, 0);
+      ctx.lineTo(coreR * 0.72, 0);
       ctx.lineTo(0, coreR);
-      ctx.lineTo(-coreR * 0.7, 0);
+      ctx.lineTo(-coreR * 0.72, 0);
       ctx.closePath();
       ctx.fill();
 
@@ -5019,6 +5168,7 @@
       const motionDt = reducedMotion ? dt * 0.22 : dt;
       simTime += motionDt;
       updatePlayer(motionDt, simTime);
+      updateReactiveCorals(motionDt, simTime);
       updatePantograph(motionDt, simTime);
       updateFish(motionDt, simTime);
       updateAtmosphere(motionDt, simTime);
@@ -5131,8 +5281,11 @@
       }
     }
 
-    // 8b. Discoverable glowing Sanctuary Echo rings
+    // 8b. Discoverable glowing Sanctuary Echo rings (blue, cyan, purple, green)
     renderEchoes(simTime, pointer.x * 0.64, pointer.y * 0.48);
+
+    // 8b2. Interactive coral structures that bloom & glow when the player approaches
+    renderReactiveCorals(simTime, pointer.x * 0.64, pointer.y * 0.48);
 
     // 8c. Interactive submerged pantograph network (arms, scissor bridges & tracking hubs)
     renderPantograph(simTime, pointer.x, pointer.y);
