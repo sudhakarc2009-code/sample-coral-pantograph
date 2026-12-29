@@ -6222,6 +6222,87 @@
     ctx.restore();
   }
 
+  // =========================================================================
+  // CENTRALIZED GAME STATE (Tracking Accuracy, Puzzle Completion, Player, Sentry)
+  // =========================================================================
+
+  const gameState = {
+    trackingAccuracy: 0,
+    trackingCoverage: 0,
+    puzzleCompletion: {
+      echoesFound: 0,
+      echoesTotal: echoes.length,
+      switchSteps: 0,
+      switchTotal: patternSequence.length,
+      switchComplete: false,
+      traceMastered: false,
+      overallPct: 0,
+    },
+    playerMovement: {
+      x: player.x,
+      y: player.y,
+      vx: 0,
+      vy: 0,
+      speed: 0,
+      distanceTraveled: 0,
+      stealth: false,
+      dashing: false,
+    },
+    sentryAlert: {
+      maxAlertLevel: 0,
+      state: "patrol", // "patrol" | "curious" | "alert"
+      soundLevel: 0,
+      alertedCount: 0,
+    },
+  };
+  window.gameState = gameState;
+
+  function updateGameState(dt) {
+    // 1. Tracking accuracy & coverage
+    gameState.trackingAccuracy = tracer.accuracy;
+    gameState.trackingCoverage = tracer.coverage;
+
+    // 2. Puzzle completion summary
+    const echoesFound = echoes.reduce((acc, e) => acc + (e.found ? 1 : 0), 0);
+    const traceMastered = tracer.celebrated;
+    const totalParts = echoes.length + patternSequence.length + 1;
+    const doneParts = echoesFound + seqProgress + (traceMastered ? 1 : 0);
+    gameState.puzzleCompletion.echoesFound = echoesFound;
+    gameState.puzzleCompletion.switchSteps = seqProgress;
+    gameState.puzzleCompletion.switchComplete = seqComplete;
+    gameState.puzzleCompletion.traceMastered = traceMastered;
+    gameState.puzzleCompletion.overallPct = Math.round((doneParts / totalParts) * 100);
+
+    // 3. Player movement telemetry
+    const speed = Math.hypot(player.vx, player.vy);
+    gameState.playerMovement.x = Math.round(player.x);
+    gameState.playerMovement.y = Math.round(player.y);
+    gameState.playerMovement.vx = Math.round(player.vx);
+    gameState.playerMovement.vy = Math.round(player.vy);
+    gameState.playerMovement.speed = Math.round(speed);
+    gameState.playerMovement.distanceTraveled += speed * dt;
+    gameState.playerMovement.stealth = isStealthActive();
+    gameState.playerMovement.dashing = player.dashTimer > 0;
+
+    // 4. Sentry alert level & sound level summary
+    let maxAlert = 0;
+    let alertedCount = 0;
+    let topState = "patrol";
+    for (const s of sentries) {
+      if (s.alertLevel > maxAlert) maxAlert = s.alertLevel;
+      if (s.state === "alert") {
+        alertedCount++;
+        topState = "alert";
+      } else if (s.state === "curious" && topState !== "alert") {
+        topState = "curious";
+      }
+    }
+    gameState.sentryAlert.maxAlertLevel = Number(maxAlert.toFixed(2));
+    gameState.sentryAlert.state = topState;
+    gameState.sentryAlert.soundLevel = Number(soundLevel.toFixed(2));
+    gameState.sentryAlert.alertedCount = alertedCount;
+  }
+
   let paused = false;
   let simTime = 0;
   let lastTs = performance.now();
@@ -6242,6 +6323,7 @@
       updatePantograph(motionDt, simTime);
       updateFish(motionDt, simTime);
       updateAtmosphere(motionDt, simTime);
+      updateGameState(motionDt);
     }
 
     // Blend subtle camera parallax with diver exploration position + gentle mouse look
