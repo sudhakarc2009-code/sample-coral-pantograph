@@ -3377,6 +3377,457 @@
     ctx.restore();
   }
 
+  // =========================================================================
+  // INTERACTIVE PANTOGRAPH NETWORK (Arms, Connecting Joints & Tracking Nodes)
+  // =========================================================================
+
+  const stageEl = document.querySelector(".stage");
+  const pantoPanel = document.getElementById("panto-panel");
+  const btnPantoToggle = document.getElementById("btn-panto-toggle");
+  const pantoModeBtns = Array.from(document.querySelectorAll(".panto-mode"));
+  const pantoRatioSlider = document.getElementById("panto-ratio");
+  const pantoRatioVal = document.getElementById("panto-ratio-val");
+  const pantoDampSlider = document.getElementById("panto-damp");
+  const pantoDampVal = document.getElementById("panto-damp-val");
+  const btnPantoTrace = document.getElementById("btn-panto-trace");
+  const btnPantoVis = document.getElementById("btn-panto-vis");
+  const btnPantoReset = document.getElementById("btn-panto-reset");
+  const pantoReadout = document.getElementById("panto-readout");
+
+  const panto = {
+    visible: true,
+    showTrace: true,
+    mode: "player", // "player" | "manual" | "orbit"
+    ratio: 0.85,
+    damping: 0.55,
+    hoveredNode: null,
+    draggingNode: null,
+    dragOffsetX: 0,
+    dragOffsetY: 0,
+    // Wall & sanctuary keystone anchor mounts (fixed to ancient stonework)
+    anchors: {
+      left: { x: 334, y: 336, label: "L-MOUNT" },
+      right: { x: 1266, y: 306, label: "R-MOUNT" },
+      top: { x: 800, y: 226, label: "APEX" },
+    },
+    // Draggable / trackable connecting hub nodes
+    nodes: {
+      left: { x: 582, y: 448, tx: 582, ty: 448, label: "L-HUB", baseDx: -218, baseDy: 6 },
+      center: { x: 800, y: 442, tx: 800, ty: 442, label: "MASTER", baseDx: 0, baseDy: 0 },
+      right: { x: 1018, y: 432, tx: 1018, ty: 432, label: "R-HUB", baseDx: 218, baseDy: -8 },
+    },
+    // Fading luminous motion-transfer trace paths
+    traceCenter: [],
+    traceLeft: [],
+    traceRight: [],
+    traceTimer: 0,
+    readoutTimer: 0,
+    pulsePhase: 0,
+  };
+
+  function setPantoMode(mode) {
+    panto.mode = mode;
+    for (const btn of pantoModeBtns) {
+      btn.classList.toggle("is-active", btn.dataset.track === mode);
+    }
+    if (mode === "manual") {
+      // Lock current positions as manual targets so arms stay gracefully where left
+      for (const key of ["left", "center", "right"]) {
+        panto.nodes[key].tx = panto.nodes[key].x;
+        panto.nodes[key].ty = panto.nodes[key].y;
+      }
+    }
+  }
+
+  function resetPantograph() {
+    panto.nodes.center.tx = 800;
+    panto.nodes.center.ty = 442;
+    panto.nodes.left.tx = 582;
+    panto.nodes.left.ty = 448;
+    panto.nodes.right.tx = 1018;
+    panto.nodes.right.ty = 432;
+    panto.traceCenter.length = 0;
+    panto.traceLeft.length = 0;
+    panto.traceRight.length = 0;
+    spawnPulse(800, 442, 0.72);
+    playPulseChime(0.5);
+  }
+
+  // Exact 2-bone law-of-cosines inverse kinematics solver (NaN-safe)
+  function solveIK(ax, ay, tx, ty, l1, l2, bendDir = 1) {
+    const dx = tx - ax;
+    const dy = ty - ay;
+    const rawDist = Math.hypot(dx, dy) || 0.001;
+    const maxReach = l1 + l2 - 2;
+    const minReach = Math.abs(l1 - l2) + 8;
+    const dist = clamp(rawDist, minReach, maxReach);
+    const cosA = clamp((l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist), -1, 1);
+    const baseAngle = Math.atan2(dy, dx);
+    const jointAngle = baseAngle + bendDir * Math.acos(cosA);
+    return {
+      x: ax + Math.cos(jointAngle) * l1,
+      y: ay + Math.sin(jointAngle) * l1,
+      endX: ax + (dx / rawDist) * dist,
+      endY: ay + (dy / rawDist) * dist,
+    };
+  }
+
+  function getPantographNodeAt(wx, wy) {
+    if (!panto.visible) return null;
+    const px = pointer.x * 0.64;
+    const py = pointer.y * 0.48;
+    const hitR = 32;
+    // Check master hub first so center is easiest to grab
+    for (const key of ["center", "left", "right"]) {
+      const n = panto.nodes[key];
+      if (Math.hypot(wx - (n.x + px), wy - (n.y + py)) <= hitR) {
+        return key;
+      }
+    }
+    return null;
+  }
+
+  function updatePantograph(dt, time) {
+    panto.pulsePhase += dt * 0.9;
+
+    const c = panto.nodes.center;
+    const l = panto.nodes.left;
+    const r = panto.nodes.right;
+
+    // Update target coordinates from tracking mode unless a node is actively dragged
+    if (panto.mode === "player" && panto.draggingNode !== "center") {
+      c.tx = clamp(player.x, 420, 1180);
+      c.ty = clamp(player.y - 8, 220, 665);
+    } else if (panto.mode === "orbit" && panto.draggingNode !== "center") {
+      c.tx = 800 + Math.sin(time * 0.55) * 235;
+      c.ty = 438 + Math.sin(time * 1.1) * 108;
+    }
+
+    // Flanking relay nodes scale motion from center using adjustable Pantograph Ratio
+    if (panto.mode !== "manual") {
+      const dxC = c.tx - 800;
+      const dyC = c.ty - 442;
+      const span = lerp(155, 295, clamp((panto.ratio - 0.4) / 1.0, 0, 1));
+      if (panto.draggingNode !== "left") {
+        l.tx = clamp(800 - span + dxC * (0.45 * panto.ratio), 355, c.tx - 78);
+        l.ty = clamp(448 + dyC * (0.72 * panto.ratio), 255, 650);
+      }
+      if (panto.draggingNode !== "right") {
+        r.tx = clamp(800 + span + dxC * (0.45 * panto.ratio), c.tx + 78, 1245);
+        r.ty = clamp(432 + dyC * (0.72 * panto.ratio), 245, 645);
+      }
+    }
+
+    // Damping slider maps smoothly from snappy (0.15) to dreamy hydraulic glide (0.95)
+    const followSpeed = lerp(15, 2.4, panto.damping);
+    const k = 1 - Math.exp(-dt * followSpeed);
+
+    for (const key of ["left", "center", "right"]) {
+      const n = panto.nodes[key];
+      if (panto.draggingNode === key) {
+        n.x = n.tx;
+        n.y = n.ty;
+      } else {
+        n.x = lerp(n.x, n.tx, k);
+        n.y = lerp(n.y, n.ty, k);
+      }
+    }
+
+    // Record fading motion-transfer trace ribbons
+    if (panto.showTrace && panto.visible) {
+      panto.traceTimer -= dt;
+      if (panto.traceTimer <= 0) {
+        panto.traceTimer = 0.045;
+        panto.traceCenter.push({ x: c.x, y: c.y });
+        panto.traceLeft.push({ x: l.x, y: l.y });
+        panto.traceRight.push({ x: r.x, y: r.y });
+        if (panto.traceCenter.length > 52) panto.traceCenter.shift();
+        if (panto.traceLeft.length > 42) panto.traceLeft.shift();
+        if (panto.traceRight.length > 42) panto.traceRight.shift();
+      }
+    }
+
+    // Update crisp subtle coordinate readout (~10 Hz to avoid DOM thrash)
+    panto.readoutTimer -= dt;
+    if (panto.readoutTimer <= 0 && pantoReadout) {
+      panto.readoutTimer = 0.1;
+      const modeTag = panto.draggingNode
+        ? `DRAG ${panto.draggingNode.toUpperCase()}`
+        : `${panto.mode.toUpperCase()} · ${panto.ratio.toFixed(2)}×`;
+      pantoReadout.children[0].textContent = `HUB ${Math.round(c.x)}, ${Math.round(c.y)}`;
+      pantoReadout.children[1].textContent = modeTag;
+    }
+  }
+
+  // Visual helper: submerged bronze-slate mechanical pantograph arm with glowing conduit
+  function drawPantoArm(ax, ay, bx, by, width, col, time, phase, parallelOffset = 0) {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    const x1 = ax + nx * parallelOffset;
+    const y1 = ay + ny * parallelOffset;
+    const x2 = bx + nx * parallelOffset;
+    const y2 = by + ny * parallelOffset;
+
+    ctx.save();
+    ctx.lineCap = "round";
+
+    // Dark recessed shadow stroke for crisp depth separation
+    ctx.strokeStyle = "rgba(1, 8, 20, 0.72)";
+    ctx.lineWidth = width + 4.4;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1 + 2.5);
+    ctx.lineTo(x2, y2 + 2.5);
+    ctx.stroke();
+
+    // Machined submerged bronze-slate strut body
+    const armGrad = ctx.createLinearGradient(x1, y1 - nx * 4, x2, y2 + nx * 4);
+    armGrad.addColorStop(0, "rgb(38, 62, 86)");
+    armGrad.addColorStop(0.5, "rgb(56, 86, 108)");
+    armGrad.addColorStop(1, "rgb(32, 54, 78)");
+    ctx.strokeStyle = armGrad;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    // Warm antique bronze rim glint
+    ctx.strokeStyle = rgba(lerpRGB([165, 196, 212], activeMood.runeSecondary, 0.3), 0.38);
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(x1 + nx * (width * 0.32), y1 + ny * (width * 0.32));
+    ctx.lineTo(x2 + nx * (width * 0.32), y2 + ny * (width * 0.32));
+    ctx.stroke();
+
+    // Inner glowing bioluminescent energy conduit
+    const wake = pulseEnergyAt((x1 + x2) * 0.5, (y1 + y2) * 0.5);
+    ctx.strokeStyle = rgba(col, clamp((0.52 + wake * 0.5) * activeMood.glowBoost, 0.3, 1));
+    ctx.lineWidth = Math.max(1.5, width * 0.24);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    // Travelling glowing energy pulse bead gliding along the linkage arm
+    const tBead = (panto.pulsePhase * 0.55 + phase) % 1;
+    const px = lerp(x1, x2, tBead);
+    const py = lerp(y1, y2, tBead);
+    drawGlow(ctx, px, py, width * 2.2, col, 0.38 * activeMood.glowBoost);
+    ctx.fillStyle = "rgba(236, 255, 255, 0.9)";
+    ctx.beginPath();
+    ctx.arc(px, py, Math.max(1.7, width * 0.22), 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  // Visual helper: true expanding diamond scissor pantograph connecting two nodes
+  function drawScissorBridge(x1, y1, x2, y2, stages, col, time, phaseBase) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const dist = Math.hypot(dx, dy) || 1;
+    const nx = -dy / dist;
+    const ny = dx / dist;
+    const segSpan = dist / stages;
+    // Height of each scissor diamond opens wider as endpoints move closer!
+    const armLen = Math.max(segSpan * 0.62, 62);
+    const halfH = Math.sqrt(Math.max(25, armLen * armLen - (segSpan * 0.5) * (segSpan * 0.5)));
+    const clampedH = Math.min(halfH, 54);
+
+    const joints = [];
+    for (let i = 0; i < stages; i++) {
+      const t0 = i / stages;
+      const tMid = (i + 0.5) / stages;
+      const t1 = (i + 1) / stages;
+      const ax = lerp(x1, x2, t0);
+      const ay = lerp(y1, y2, t0);
+      const bx = lerp(x1, x2, t1);
+      const by = lerp(y1, y2, t1);
+      const tx = lerp(x1, x2, tMid) + nx * clampedH;
+      const ty = lerp(y1, y2, tMid) + ny * clampedH;
+      const kx = lerp(x1, x2, tMid) - nx * clampedH;
+      const ky = lerp(y1, y2, tMid) - ny * clampedH;
+
+      // Crossed diagonal scissor arms
+      drawPantoArm(ax, ay, tx, ty, 5.2, col, time, phaseBase + i * 0.2);
+      drawPantoArm(tx, ty, bx, by, 5.2, col, time, phaseBase + i * 0.2 + 0.1);
+      drawPantoArm(ax, ay, kx, ky, 5.2, col, time, phaseBase + i * 0.2 + 0.3);
+      drawPantoArm(kx, ky, bx, by, 5.2, col, time, phaseBase + i * 0.2 + 0.4);
+
+      joints.push({ x: tx, y: ty, r: 5.5, rot: tMid * 3 + clampedH * 0.04 });
+      joints.push({ x: kx, y: ky, r: 5.5, rot: -tMid * 3 - clampedH * 0.04 });
+      if (i > 0) joints.push({ x: ax, y: ay, r: 6.2, rot: clampedH * 0.05 });
+    }
+    return joints;
+  }
+
+  // Visual helper: machined rotating connecting point / hub joint
+  function drawPantoJoint(x, y, radius, col, rotAngle, interactiveKey, time) {
+    const isHovered = interactiveKey && panto.hoveredNode === interactiveKey;
+    const isDragged = interactiveKey && panto.draggingNode === interactiveKey;
+    const isMaster = interactiveKey === "center";
+    const wake = pulseEnergyAt(x, y);
+    const prox = Math.hypot(x - player.x, y - player.y) < 120 ? 0.45 : 0;
+    const glowA = clamp(
+      (0.32 + (isHovered || isDragged ? 0.48 : 0) + wake * 0.65 + prox) * activeMood.glowBoost,
+      0.22,
+      1.2
+    );
+
+    drawGlow(ctx, x, y, radius * (isMaster ? 4.4 : 3.2), isDragged ? activeMood.runeSecondary : col, glowA * 0.38);
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Subtle outer targeting reticle on interactive draggable nodes
+    if (interactiveKey) {
+      ctx.save();
+      ctx.rotate(time * (isDragged ? 1.8 : 0.45));
+      ctx.strokeStyle = rgba(
+        isDragged || isHovered ? activeMood.runeSecondary : col,
+        isDragged ? 0.95 : isHovered ? 0.78 : 0.36
+      );
+      ctx.lineWidth = isDragged || isHovered ? 2.1 : 1.4;
+      ctx.setLineDash(isMaster ? [10, 6] : [6, 6]);
+      ctx.beginPath();
+      ctx.arc(0, 0, radius + (isHovered || isDragged ? 11 : 7), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Drop shadow
+    ctx.fillStyle = "rgba(1, 8, 20, 0.72)";
+    ctx.beginPath();
+    ctx.arc(0, 2, radius + 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Outer bronze-slate bearing housing
+    ctx.fillStyle = "rgb(26, 48, 72)";
+    ctx.strokeStyle = rgba(lerpRGB([175, 202, 220], activeMood.runeSecondary, isDragged ? 0.8 : 0.35), 0.78);
+    ctx.lineWidth = interactiveKey ? 2.2 : 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Rotating internal tick ring
+    ctx.save();
+    ctx.rotate(rotAngle);
+    ctx.strokeStyle = rgba(col, 0.6);
+    ctx.lineWidth = 1.4;
+    const ticks = isMaster ? 6 : 4;
+    for (let i = 0; i < ticks; i++) {
+      const a = (Math.PI * 2 * i) / ticks;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * (radius * 0.48), Math.sin(a) * (radius * 0.48));
+      ctx.lineTo(Math.cos(a) * (radius * 0.82), Math.sin(a) * (radius * 0.82));
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Glowing core eye / pivot rivet
+    const coreCol = isDragged ? activeMood.runeSecondary : col;
+    ctx.fillStyle = rgba(lerpRGB(coreCol, [255, 255, 255], 0.55), 0.96);
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(2.3, radius * 0.38), 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tiny crisp node badge when hovered/dragged
+    if (interactiveKey && (isHovered || isDragged)) {
+      ctx.font = "600 9px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(232, 250, 255, 0.92)";
+      ctx.fillText(panto.nodes[interactiveKey].label, 0, -radius - 16);
+    }
+
+    ctx.restore();
+  }
+
+  function renderTraceCurve(pts, col, alphaScale) {
+    if (pts.length < 2) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    for (let i = 1; i < pts.length; i++) {
+      const k = i / pts.length;
+      ctx.strokeStyle = rgba(col, k * k * alphaScale);
+      ctx.lineWidth = 1.2 + k * 2.4;
+      ctx.beginPath();
+      ctx.moveTo(pts[i - 1].x, pts[i - 1].y);
+      ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function renderPantograph(time, px, py) {
+    if (!panto.visible) return;
+    const ox = px * 0.64;
+    const oy = py * 0.48;
+    const colPrimary = activeMood.runePrimary;
+    const colSecondary = activeMood.runeSecondary;
+    const aL = panto.anchors.left;
+    const aR = panto.anchors.right;
+    const aT = panto.anchors.top;
+    const nL = panto.nodes.left;
+    const nC = panto.nodes.center;
+    const nR = panto.nodes.right;
+
+    ctx.save();
+    ctx.translate(ox, oy);
+
+    // 1. Fading bioluminescent pantograph motion-transfer trace ribbons
+    if (panto.showTrace) {
+      renderTraceCurve(panto.traceLeft, activeMood.coralPalette[0], 0.36);
+      renderTraceCurve(panto.traceRight, activeMood.coralPalette[1], 0.36);
+      renderTraceCurve(panto.traceCenter, colSecondary, 0.56);
+    }
+
+    // 2. Upper keystone vertical collapsible pantograph scissor strut
+    const topJoints = drawScissorBridge(aT.x, aT.y, nC.x, nC.y, 2, colSecondary, time, 0.05);
+
+    // 3. Left & Right 2-bone IK wall-anchored arms + parallel pantograph guide rods
+    const ikL = solveIK(aL.x, aL.y, nL.x, nL.y, 245, 240, -1);
+    const ikR = solveIK(aR.x, aR.y, nR.x, nR.y, 245, 240, 1);
+
+    drawPantoArm(aL.x, aL.y, ikL.x, ikL.y, 8.5, colPrimary, time, 0.1, 0);
+    drawPantoArm(aL.x, aL.y, ikL.x, ikL.y, 3.6, colSecondary, time, 0.6, -12);
+    drawPantoArm(ikL.x, ikL.y, nL.x, nL.y, 7.6, colPrimary, time, 0.35, 0);
+    drawPantoArm(ikL.x, ikL.y, nL.x, nL.y, 3.2, colSecondary, time, 0.85, -10);
+
+    drawPantoArm(aR.x, aR.y, ikR.x, ikR.y, 8.5, colPrimary, time, 0.15, 0);
+    drawPantoArm(aR.x, aR.y, ikR.x, ikR.y, 3.6, colSecondary, time, 0.65, 12);
+    drawPantoArm(ikR.x, ikR.y, nR.x, nR.y, 7.6, colPrimary, time, 0.4, 0);
+    drawPantoArm(ikR.x, ikR.y, nR.x, nR.y, 3.2, colSecondary, time, 0.9, 10);
+
+    // 4. Central diamond scissor pantograph bridges linking Left ↔ Master ↔ Right
+    const leftBridgeJoints = drawScissorBridge(nL.x, nL.y, nC.x, nC.y, 2, colPrimary, time, 0.25);
+    const rightBridgeJoints = drawScissorBridge(nC.x, nC.y, nR.x, nR.y, 2, colPrimary, time, 0.5);
+
+    // 5. Render secondary rotating hinge joints
+    for (const j of [...topJoints, ...leftBridgeJoints, ...rightBridgeJoints]) {
+      drawPantoJoint(j.x, j.y, j.r, colPrimary, j.rot, null, time);
+    }
+
+    // 6. Anchor wall brackets & IK elbows
+    drawPantoJoint(aL.x, aL.y, 13, colSecondary, Math.atan2(ikL.y - aL.y, ikL.x - aL.x), null, time);
+    drawPantoJoint(aR.x, aR.y, 13, colSecondary, Math.atan2(ikR.y - aR.y, ikR.x - aR.x), null, time);
+    drawPantoJoint(aT.x, aT.y, 12, colSecondary, Math.atan2(nC.y - aT.y, nC.x - aT.x), null, time);
+    drawPantoJoint(ikL.x, ikL.y, 9.5, colPrimary, Math.atan2(nL.y - ikL.y, nL.x - ikL.x), null, time);
+    drawPantoJoint(ikR.x, ikR.y, 9.5, colPrimary, Math.atan2(nR.y - ikR.y, nR.x - ikR.x), null, time);
+
+    // 7. Interactive draggable tracking hub nodes (drawn crisp on top!)
+    drawPantoJoint(nL.x, nL.y, 12.5, colPrimary, time * 0.4, "left", time);
+    drawPantoJoint(nR.x, nR.y, 12.5, colPrimary, -time * 0.4, "right", time);
+    drawPantoJoint(nC.x, nC.y, 16, colSecondary, Math.atan2(nC.y - aT.y, nC.x - aT.x), "center", time);
+
+    ctx.restore();
+  }
+
   let paused = false;
   let simTime = 0;
   let lastTs = performance.now();
@@ -3388,6 +3839,7 @@
       const motionDt = reducedMotion ? dt * 0.22 : dt;
       simTime += motionDt;
       updatePlayer(motionDt, simTime);
+      updatePantograph(motionDt, simTime);
       updateFish(motionDt, simTime);
       updateAtmosphere(motionDt, simTime);
     }
@@ -3499,6 +3951,9 @@
     // 8b. Discoverable glowing Sanctuary Echo rings
     renderEchoes(simTime, pointer.x * 0.64, pointer.y * 0.48);
 
+    // 8c. Interactive submerged pantograph network (arms, scissor bridges & tracking hubs)
+    renderPantograph(simTime, pointer.x, pointer.y);
+
     // 9. Closer school of glowing reef fish weaving across the shelves
     renderFish(1, simTime, pointer.x * 0.78, pointer.y * 0.55, 0.88);
 
@@ -3565,22 +4020,110 @@
     pointer.wx = w.x;
     pointer.wy = w.y;
     pointer.active = true;
+
+    if (panto.draggingNode) {
+      const px = pointer.x * 0.64;
+      const py = pointer.y * 0.48;
+      const n = panto.nodes[panto.draggingNode];
+      const nextX = clamp(w.x - px + panto.dragOffsetX, 240, WORLD_W - 240);
+      const nextY = clamp(w.y - py + panto.dragOffsetY, 150, 720);
+      n.tx = nextX;
+      n.ty = nextY;
+      n.x = nextX;
+      n.y = nextY;
+      return;
+    }
+
+    panto.hoveredNode = getPantographNodeAt(w.x, w.y);
+    stageEl?.classList.toggle("is-hover-node", Boolean(panto.hoveredNode));
+  });
+
+  canvas.addEventListener("pointerup", () => {
+    if (panto.draggingNode) {
+      panto.draggingNode = null;
+      stageEl?.classList.remove("is-drag-node");
+    }
+  });
+
+  canvas.addEventListener("pointercancel", () => {
+    if (panto.draggingNode) {
+      panto.draggingNode = null;
+      stageEl?.classList.remove("is-drag-node");
+    }
   });
 
   canvas.addEventListener("pointerleave", () => {
     pointer.tx = 0;
     pointer.ty = 0;
     pointer.active = false;
+    panto.hoveredNode = null;
+    stageEl?.classList.remove("is-hover-node");
   });
 
   canvas.addEventListener("pointerdown", (e) => {
     const w = screenToWorld(e.clientX, e.clientY);
+    const hitNode = getPantographNodeAt(w.x, w.y);
+    if (hitNode) {
+      // Begin dragging this pantograph connecting hub node
+      const px = pointer.x * 0.64;
+      const py = pointer.y * 0.48;
+      const n = panto.nodes[hitNode];
+      panto.draggingNode = hitNode;
+      panto.dragOffsetX = n.x - (w.x - px);
+      panto.dragOffsetY = n.y - (w.y - py);
+      setPantoMode("manual");
+      stageEl?.classList.add("is-drag-node");
+      canvas.setPointerCapture?.(e.pointerId);
+      playPulseChime(clamp(n.x / WORLD_W, 0.1, 0.9));
+      return;
+    }
     player.targetX = clamp(w.x, 120, WORLD_W - 120);
     player.targetY = clamp(w.y, 76, 742);
     player.targetRingAlpha = 1.0;
     spawnPulse(w.x, w.y, 0.85);
     playPulseChime(w.x / WORLD_W);
   });
+
+  // Wire Pantograph Control Panel controls
+  function togglePantoPanel() {
+    if (!pantoPanel || !btnPantoToggle) return;
+    const collapsed = pantoPanel.classList.toggle("is-collapsed");
+    btnPantoToggle.setAttribute("aria-expanded", String(!collapsed));
+  }
+  btnPantoToggle?.addEventListener("click", togglePantoPanel);
+
+  for (const btn of pantoModeBtns) {
+    btn.addEventListener("click", () => setPantoMode(btn.dataset.track));
+  }
+
+  pantoRatioSlider?.addEventListener("input", () => {
+    panto.ratio = parseFloat(pantoRatioSlider.value);
+    if (pantoRatioVal) pantoRatioVal.textContent = `${panto.ratio.toFixed(2)}×`;
+  });
+
+  pantoDampSlider?.addEventListener("input", () => {
+    panto.damping = parseFloat(pantoDampSlider.value);
+    if (pantoDampVal) pantoDampVal.textContent = panto.damping.toFixed(2);
+  });
+
+  btnPantoTrace?.addEventListener("click", () => {
+    panto.showTrace = !panto.showTrace;
+    btnPantoTrace.classList.toggle("is-on", panto.showTrace);
+    btnPantoTrace.setAttribute("aria-pressed", String(panto.showTrace));
+    if (!panto.showTrace) {
+      panto.traceCenter.length = 0;
+      panto.traceLeft.length = 0;
+      panto.traceRight.length = 0;
+    }
+  });
+
+  function togglePantoVisibility() {
+    panto.visible = !panto.visible;
+    btnPantoVis?.classList.toggle("is-on", panto.visible);
+    btnPantoVis?.setAttribute("aria-pressed", String(panto.visible));
+  }
+  btnPantoVis?.addEventListener("click", togglePantoVisibility);
+  btnPantoReset?.addEventListener("click", resetPantograph);
 
   // Mood buttons
   const moodButtons = Array.from(document.querySelectorAll("[data-mood].pill"));
@@ -3760,6 +4303,10 @@
       toggleAudio();
     } else if (k === "h" || code === "KeyH") {
       toggleHud();
+    } else if (k === "t" || code === "KeyT") {
+      togglePantoPanel();
+    } else if (k === "n" || code === "KeyN") {
+      togglePantoVisibility();
     }
   });
 

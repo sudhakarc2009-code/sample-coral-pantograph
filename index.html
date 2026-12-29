@@ -1,4 +1,4 @@
-keybor<!doctype html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -99,6 +99,69 @@ keybor<!doctype html>
       <button type="button" class="hud-restore" id="hud-restore" title="Show interface (H)" aria-label="Show interface">
         Show UI
       </button>
+
+      <!-- Compact Interactive Pantograph Network Control Panel -->
+      <aside class="panto-panel" id="panto-panel" aria-label="Pantograph network controls">
+        <div class="panto-header">
+          <button
+            type="button"
+            class="panto-toggle"
+            id="btn-panto-toggle"
+            aria-expanded="true"
+            aria-controls="panto-body"
+            title="Collapse or expand pantograph controls (T)"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="5" cy="18" r="2.2" />
+              <circle cx="12" cy="7" r="2.2" />
+              <circle cx="19" cy="18" r="2.2" />
+              <line x1="6.4" y1="16.2" x2="10.8" y2="8.8" />
+              <line x1="13.2" y1="8.8" x2="17.6" y2="16.2" />
+              <line x1="7.2" y1="18" x2="16.8" y2="18" />
+            </svg>
+            <span>Pantograph Network</span>
+            <span class="panto-chevron" aria-hidden="true">▾</span>
+          </button>
+        </div>
+
+        <div class="panto-body" id="panto-body">
+          <div class="panto-row">
+            <span class="panto-label">Tracking</span>
+            <div class="panto-modes" role="group" aria-label="Tracking mode">
+              <button type="button" class="panto-mode is-active" data-track="player">Player</button>
+              <button type="button" class="panto-mode" data-track="manual">Manual</button>
+              <button type="button" class="panto-mode" data-track="orbit">Orbit</button>
+            </div>
+          </div>
+
+          <label class="panto-slider-row">
+            <span class="panto-label-row">
+              <span>Arm Ratio</span>
+              <output id="panto-ratio-val">0.85×</output>
+            </span>
+            <input type="range" id="panto-ratio" min="0.4" max="1.4" step="0.05" value="0.85" />
+          </label>
+
+          <label class="panto-slider-row">
+            <span class="panto-label-row">
+              <span>Tracking Damping</span>
+              <output id="panto-damp-val">0.55</output>
+            </span>
+            <input type="range" id="panto-damp" min="0.15" max="0.95" step="0.05" value="0.55" />
+          </label>
+
+          <div class="panto-actions">
+            <button type="button" class="panto-chip is-on" id="btn-panto-trace" aria-pressed="true">Trace</button>
+            <button type="button" class="panto-chip is-on" id="btn-panto-vis" aria-pressed="true" title="Show or hide network (N)">Visible</button>
+            <button type="button" class="panto-chip" id="btn-panto-reset" title="Reset tracking nodes">Reset</button>
+          </div>
+
+          <div class="panto-readout" id="panto-readout">
+            <span>HUB 800, 448</span>
+            <span>DRAG NODES</span>
+          </div>
+        </div>
+      </aside>
     </main>
 
     <script src="scene.js"></script>

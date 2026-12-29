@@ -295,7 +295,8 @@ button:focus-visible {
 }
 
 body.hud-hidden .hud-title,
-body.hud-hidden .hud-controls {
+body.hud-hidden .hud-controls,
+body.hud-hidden .panto-panel {
   opacity: 0;
   transform: translateY(10px);
   pointer-events: none;
@@ -320,6 +321,220 @@ body.hud-hidden .hud-restore:hover {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+/* Interactive Pantograph Network Control Panel */
+.panto-panel {
+  position: absolute;
+  top: clamp(14px, 2.4vh, 24px);
+  right: clamp(16px, 2.6vw, 32px);
+  width: 236px;
+  border-radius: 16px;
+  background: rgba(4, 18, 36, 0.5);
+  border: 1px solid rgba(108, 212, 245, 0.22);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow:
+    0 12px 34px rgba(0, 6, 16, 0.45),
+    inset 0 1px 0 rgba(210, 245, 255, 0.08);
+  transition: opacity 0.5s ease, transform 0.5s ease;
+  overflow: hidden;
+  z-index: 4;
+}
+
+.panto-header {
+  display: flex;
+}
+
+.panto-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 13px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(218, 244, 255, 0.92);
+  transition: background-color 0.2s ease;
+}
+
+.panto-toggle:hover {
+  background: rgba(78, 190, 232, 0.12);
+}
+
+.panto-toggle svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.panto-chevron {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--ink-soft);
+  transition: transform 0.25s ease;
+}
+
+.panto-panel.is-collapsed .panto-chevron {
+  transform: rotate(-90deg);
+}
+
+.panto-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 13px 12px;
+  border-top: 1px solid rgba(108, 212, 245, 0.12);
+}
+
+.panto-panel.is-collapsed .panto-body {
+  display: none;
+}
+
+.panto-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+}
+
+.panto-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.panto-modes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(2, 12, 24, 0.5);
+}
+
+.panto-mode {
+  padding: 5px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(190, 224, 245, 0.76);
+  transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.panto-mode:hover {
+  color: var(--ink);
+  background: rgba(90, 190, 230, 0.14);
+}
+
+.panto-mode.is-active {
+  color: #031522;
+  background: var(--accent);
+  box-shadow: 0 0 12px var(--accent-glow);
+}
+
+.panto-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: rgba(200, 232, 248, 0.85);
+}
+
+.panto-label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.panto-label-row output {
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  color: var(--accent);
+}
+
+.panto-slider-row input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(120, 210, 245, 0.2);
+  outline: none;
+  cursor: pointer;
+}
+
+.panto-slider-row input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #e8fffc;
+  box-shadow: 0 0 8px var(--accent-glow);
+  cursor: pointer;
+}
+
+.panto-slider-row input[type="range"]::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #e8fffc;
+  box-shadow: 0 0 8px var(--accent-glow);
+  cursor: pointer;
+}
+
+.panto-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.panto-chip {
+  padding: 5px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: rgba(198, 232, 248, 0.8);
+  background: rgba(14, 42, 70, 0.44);
+  border: 1px solid rgba(110, 210, 245, 0.18);
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.panto-chip:hover {
+  background: var(--glass-hover);
+  border-color: rgba(110, 225, 255, 0.4);
+}
+
+.panto-chip.is-on {
+  color: var(--accent);
+  border-color: rgba(77, 240, 223, 0.48);
+  background: rgba(16, 62, 86, 0.56);
+}
+
+.panto-readout {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 6px;
+  border-top: 1px solid rgba(108, 212, 245, 0.12);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(154, 214, 238, 0.65);
+}
+
+.stage.is-hover-node {
+  cursor: grab;
+}
+
+.stage.is-drag-node {
+  cursor: grabbing;
 }
 
 /* Subtle mood accents */
@@ -362,5 +577,11 @@ body[data-mood="bloom"] .pill.is-active {
 
   #btn-pulse span {
     display: none;
+  }
+
+  .panto-panel {
+    top: 10px;
+    right: 10px;
+    width: 212px;
   }
 }
