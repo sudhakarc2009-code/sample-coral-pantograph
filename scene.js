@@ -5750,14 +5750,50 @@
       bpScoreEl.classList.toggle("is-great", coverage >= 0.82 && precision >= 0.72);
     }
 
-    // Celebratory bioluminescent bloom when pattern reproduction crosses 82% coverage!
+    // Celebratory bioluminescent bloom & Level Complete modal when pattern reaches 82% coverage!
     if (!tracer.celebrated && coverage >= 0.82) {
       tracer.celebrated = true;
       spawnPulse(panto.nodes.center.x, panto.nodes.center.y, 1.45);
+      triggerFeedback("success", panto.nodes.center.x, panto.nodes.center.y - 24, "✓ BLUEPRINT COMPLETE");
       playPulseChime(0.8);
       setTimeout(() => playPulseChime(0.55), 180);
+      showLevelComplete();
     }
   }
+
+  const lcModal = document.getElementById("level-complete");
+  const lcStageEl = document.getElementById("lc-stage");
+  const lcAccEl = document.getElementById("lc-acc");
+  const lcCovEl = document.getElementById("lc-cov");
+  const lcEchoesEl = document.getElementById("lc-echoes");
+  const btnLcNext = document.getElementById("btn-lc-next");
+  const btnLcReplay = document.getElementById("btn-lc-replay");
+
+  function showLevelComplete() {
+    if (!lcModal) return;
+    const echoesFound = echoes.reduce((acc, e) => acc + (e.found ? 1 : 0), 0);
+    if (lcStageEl) lcStageEl.textContent = `Stage ${gameState.stage}`;
+    if (lcAccEl) lcAccEl.textContent = `${tracer.accuracy}%`;
+    if (lcCovEl) lcCovEl.textContent = `${tracer.coverage}%`;
+    if (lcEchoesEl) lcEchoesEl.textContent = `${echoesFound}/${echoes.length}`;
+    lcModal.hidden = false;
+  }
+
+  function hideLevelComplete() {
+    if (lcModal) lcModal.hidden = true;
+  }
+
+  btnLcReplay?.addEventListener("click", () => {
+    hideLevelComplete();
+    clearTraces();
+  });
+
+  btnLcNext?.addEventListener("click", () => {
+    hideLevelComplete();
+    clearTraces();
+    resetSwitchSequence();
+    advanceStage();
+  });
 
   function clearTraces() {
     tracer.strokes = [];

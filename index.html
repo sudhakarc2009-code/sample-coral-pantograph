@@ -263,6 +263,33 @@
           </div>
         </div>
       </aside>
+
+      <!-- Level Completion Overlay (activates when full blueprint is traced) -->
+      <div class="level-modal" id="level-complete" role="dialog" aria-modal="true" aria-labelledby="lc-title" hidden>
+        <div class="lc-card">
+          <span class="lc-eyebrow" id="lc-stage">Stage 1</span>
+          <h2 id="lc-title">Blueprint Complete</h2>
+          <p class="lc-sub">Pattern successfully traced & projected across the sanctum walls.</p>
+          <div class="lc-stats">
+            <div class="lc-stat">
+              <span class="lc-k">Accuracy</span>
+              <span class="lc-v" id="lc-acc">0%</span>
+            </div>
+            <div class="lc-stat">
+              <span class="lc-k">Coverage</span>
+              <span class="lc-v" id="lc-cov">0%</span>
+            </div>
+            <div class="lc-stat">
+              <span class="lc-k">Echoes</span>
+              <span class="lc-v" id="lc-echoes">0/4</span>
+            </div>
+          </div>
+          <div class="lc-actions">
+            <button type="button" class="lc-btn" id="btn-lc-replay">Replay</button>
+            <button type="button" class="lc-btn is-primary" id="btn-lc-next">Next Stage →</button>
+          </div>
+        </div>
+      </div>
     </main>
 
     <script src="scene.js"></script>

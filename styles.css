@@ -898,6 +898,130 @@ body.hud-hidden .hud-restore:hover {
   cursor: grabbing;
 }
 
+/* Level Completion Modal Overlay */
+.level-modal {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 10, 24, 0.56);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  z-index: 20;
+  animation: lc-fade 0.32s ease;
+}
+
+.level-modal[hidden] {
+  display: none;
+}
+
+@keyframes lc-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.lc-card {
+  width: min(90vw, 360px);
+  padding: 26px 24px 22px;
+  border-radius: 20px;
+  text-align: center;
+  background: rgba(6, 24, 48, 0.88);
+  border: 1px solid rgba(92, 248, 224, 0.48);
+  box-shadow:
+    0 24px 60px rgba(0, 4, 14, 0.65),
+    0 0 36px rgba(52, 245, 162, 0.22),
+    inset 0 1px 0 rgba(220, 255, 250, 0.14);
+}
+
+.lc-eyebrow {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+
+.lc-card h2 {
+  margin: 0;
+  font-family: "Georgia", "Palatino Linotype", serif;
+  font-weight: 400;
+  font-size: 26px;
+  color: #e8fbff;
+}
+
+.lc-sub {
+  margin: 8px 0 18px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+.lc-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.lc-stat {
+  padding: 10px 6px;
+  border-radius: 12px;
+  background: rgba(2, 12, 28, 0.55);
+  border: 1px solid rgba(108, 212, 245, 0.18);
+}
+
+.lc-k {
+  display: block;
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.lc-v {
+  display: block;
+  margin-top: 3px;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #6dfce4;
+}
+
+.lc-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}
+
+.lc-btn {
+  padding: 9px 18px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(220, 244, 255, 0.9);
+  background: rgba(14, 42, 72, 0.72);
+  border: 1px solid rgba(108, 212, 245, 0.28);
+  transition: background-color 0.2s ease, transform 0.15s ease;
+}
+
+.lc-btn:hover {
+  background: rgba(22, 62, 98, 0.85);
+}
+
+.lc-btn.is-primary {
+  color: #031522;
+  background: linear-gradient(135deg, #6cf6e6, #34f5a2);
+  border-color: transparent;
+  box-shadow: 0 0 18px rgba(52, 245, 162, 0.42);
+}
+
+.lc-btn:active {
+  transform: scale(0.96);
+}
+
 /* Subtle mood accents */
 body[data-mood="twilight"] {
   --accent: #7ea8ff;
