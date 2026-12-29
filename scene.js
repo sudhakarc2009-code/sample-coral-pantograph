@@ -3566,24 +3566,60 @@
     { id: 2, key: "right", label: "R-RELAY", x: 1168, y: 472, active: false, lever: 0, rgb: [192, 92, 255], targetNode: "right", flash: 0 },
   ];
 
+  // Sequential geometric pattern connection puzzle: L-RELAY (1) → APEX-KEY (2) → R-RELAY (3)
+  const patternSequence = ["left", "top", "right"];
+  let seqProgress = 0;
+  let seqComplete = false;
+  let seqErrorFlash = 0;
+
+  function resetSwitchSequence() {
+    seqProgress = 0;
+    seqComplete = false;
+    for (const s of mechSwitches) {
+      s.active = false;
+      s.flash = 0;
+    }
+  }
+
   function toggleMechSwitch(sw) {
-    sw.active = !sw.active;
-    sw.flash = 1.0;
-    addCollisionPing(sw.x, sw.y, sw.rgb);
-    emitDetection("MECH", sw.active ? `${sw.label} ON` : `${sw.label} OFF`, sw.x, sw.y, 420, 0.72);
-    playPulseChime(sw.active ? 0.65 + sw.id * 0.1 : 0.35);
-    if (sw.active) {
-      spawnPulse(sw.x, sw.y, 0.62);
+    if (seqComplete) return; // Completed geometric pattern stays locked & glowing!
+    const expectedKey = patternSequence[seqProgress];
+    if (sw.active) return;
+
+    if (sw.key === expectedKey) {
+      // Correct sequence step!
+      sw.active = true;
+      sw.flash = 1.0;
+      seqProgress++;
+      addCollisionPing(sw.x, sw.y, sw.rgb);
+      emitDetection("MECH", `${sw.label} (${seqProgress}/3)`, sw.x, sw.y, 400, 0.65);
+      playPulseChime(0.45 + seqProgress * 0.16);
+      spawnPulse(sw.x, sw.y, 0.65);
+
+      if (seqProgress >= patternSequence.length) {
+        seqComplete = true;
+        spawnPulse(800, 412, 1.55);
+        playPulseChime(0.92);
+        setTimeout(() => playPulseChime(0.72), 200);
+      }
+    } else {
+      // Out of sequence: brief amber/crimson reset flash
+      seqErrorFlash = 1.0;
+      addCollisionPing(sw.x, sw.y, [255, 84, 138]);
+      emitDetection("MECH", "WRONG ORDER", sw.x, sw.y, 480, 0.95);
+      resetSwitchSequence();
+      playPulseChime(0.18);
     }
   }
 
   function updateMechSwitches(dt) {
+    seqErrorFlash = Math.max(0, seqErrorFlash - dt * 2.0);
     for (const sw of mechSwitches) {
       sw.lever = lerp(sw.lever, sw.active ? 1 : 0, 1 - Math.exp(-dt * 8.5));
       sw.flash = Math.max(0, sw.flash - dt * 1.4);
 
-      // Auto-activate when the player swims right up to an inactive switch
-      if (!sw.active && Math.hypot(player.x - sw.x, player.y - sw.y) < 58) {
+      // Auto-activate when the player swims right up to the next expected switch
+      if (!sw.active && !seqComplete && Math.hypot(player.x - sw.x, player.y - sw.y) < 58) {
         toggleMechSwitch(sw);
       }
     }
@@ -3604,9 +3640,29 @@
     ctx.save();
     ctx.translate(px, py);
 
+    // Completed sacred geometric triangle connecting all 3 pantograph relay switches!
+    if (seqComplete) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const pulse = 0.68 + 0.3 * Math.sin(time * 3.0);
+      ctx.strokeStyle = rgba([96, 255, 224], pulse * 0.85);
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(mechSwitches[0].x, mechSwitches[0].y);
+      ctx.lineTo(mechSwitches[1].x, mechSwitches[1].y);
+      ctx.lineTo(mechSwitches[2].x, mechSwitches[2].y);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.fillStyle = rgba([32, 240, 255], 0.08 * pulse);
+      ctx.fill();
+      ctx.restore();
+    }
+
     for (const sw of mechSwitches) {
-      const col = sw.active ? sw.rgb : [92, 134, 162];
-      const glowA = sw.active ? 0.36 + 0.16 * Math.sin(time * 2.8 + sw.id) + sw.flash * 0.4 : 0.12;
+      const seqIdx = patternSequence.indexOf(sw.key);
+      const isNext = !seqComplete && seqIdx === seqProgress;
+      const col = seqErrorFlash > 0.15 ? [255, 84, 138] : sw.active ? sw.rgb : [92, 134, 162];
+      const glowA = sw.active ? 0.36 + 0.16 * Math.sin(time * 2.8 + sw.id) + sw.flash * 0.4 : isNext ? 0.24 + 0.12 * Math.sin(time * 4.0) : 0.12;
       const target = panto.nodes[sw.targetNode];
 
       // Luminous power conduit cable linking active switch to its pantograph hub
@@ -3659,11 +3715,11 @@
       ctx.fill();
       ctx.restore();
 
-      // Tiny crisp switch label
+      // Tiny crisp sequence step label
       ctx.font = "600 9px 'Segoe UI', system-ui, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillStyle = rgba(sw.active ? lerpRGB(col, [255, 255, 255], 0.4) : [164, 212, 236], 0.88);
-      ctx.fillText(sw.active ? `${sw.label} · ON` : sw.label, 0, 29);
+      ctx.fillStyle = rgba(sw.active ? lerpRGB(col, [255, 255, 255], 0.4) : isNext ? [255, 232, 168] : [164, 212, 236], 0.92);
+      ctx.fillText(sw.active ? `${seqIdx + 1} · ${sw.label} ✓` : isNext ? `NEXT: ${seqIdx + 1} · ${sw.label}` : `${seqIdx + 1} · ${sw.label}`, 0, 29);
 
       ctx.restore();
     }
