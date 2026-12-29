@@ -4606,6 +4606,8 @@
   const pantoRatioVal = document.getElementById("panto-ratio-val");
   const pantoDampSlider = document.getElementById("panto-damp");
   const pantoDampVal = document.getElementById("panto-damp-val");
+  const pantoAngleSlider = document.getElementById("panto-angle");
+  const pantoAngleVal = document.getElementById("panto-angle-val");
   const btnPantoTrace = document.getElementById("btn-panto-trace");
   const btnPantoVis = document.getElementById("btn-panto-vis");
   const btnPantoReset = document.getElementById("btn-panto-reset");
@@ -4617,6 +4619,7 @@
     mode: "player", // "player" | "manual" | "orbit"
     ratio: 0.85,
     damping: 0.55,
+    angle: 0,         // degrees (-45..45) rotating blueprint & pantograph arm alignment
     hoveredNode: null,
     draggingNode: null,
     dragOffsetX: 0,
@@ -4722,16 +4725,20 @@
 
     // Flanking relay nodes scale motion from center using adjustable Pantograph Ratio
     if (panto.mode !== "manual") {
+      // Flanking relay nodes scale & rotate around center using Arm Ratio + Arm Angle
+      const angRad = (panto.angle * Math.PI) / 180;
+      const cosA = Math.cos(angRad);
+      const sinA = Math.sin(angRad);
       const dxC = c.tx - 800;
       const dyC = c.ty - 442;
       const span = lerp(155, 295, clamp((panto.ratio - 0.4) / 1.0, 0, 1));
       if (panto.draggingNode !== "left") {
-        l.tx = clamp(800 - span + dxC * (0.45 * panto.ratio), 355, c.tx - 78);
-        l.ty = clamp(448 + dyC * (0.72 * panto.ratio), 255, 650);
+        l.tx = clamp(800 - span * cosA + dxC * (0.45 * panto.ratio), 355, c.tx - 78);
+        l.ty = clamp(448 - span * sinA + dyC * (0.72 * panto.ratio), 255, 650);
       }
       if (panto.draggingNode !== "right") {
-        r.tx = clamp(800 + span + dxC * (0.45 * panto.ratio), c.tx + 78, 1245);
-        r.ty = clamp(432 + dyC * (0.72 * panto.ratio), 245, 645);
+        r.tx = clamp(800 + span * cosA + dxC * (0.45 * panto.ratio), c.tx + 78, 1245);
+        r.ty = clamp(432 + span * sinA + dyC * (0.72 * panto.ratio), 245, 645);
       }
     }
 
@@ -5855,7 +5862,8 @@
     g.lineCap = "round";
     g.lineJoin = "round";
 
-    // Soft circular projection field edge halo
+    // Soft circular projection field edge halo (rotated by live pantograph Arm Angle)
+    g.rotate((panto.angle * Math.PI) / 180);
     const fieldGrad = g.createRadialGradient(0, 0, r * 0.12, 0, 0, r * 1.15);
     fieldGrad.addColorStop(0, rgba(colA, intensity * 0.18));
     fieldGrad.addColorStop(0.65, rgba(colA, intensity * 0.08));
@@ -6528,6 +6536,12 @@
   pantoDampSlider?.addEventListener("input", () => {
     panto.damping = parseFloat(pantoDampSlider.value);
     if (pantoDampVal) pantoDampVal.textContent = panto.damping.toFixed(2);
+  });
+
+  pantoAngleSlider?.addEventListener("input", () => {
+    panto.angle = parseFloat(pantoAngleSlider.value);
+    if (pantoAngleVal) pantoAngleVal.textContent = `${Math.round(panto.angle)}°`;
+    emitDetection("MECH", "ANGLE SHIFT", panto.nodes.center.x, panto.nodes.center.y, 410, 0.6, 380);
   });
 
   btnPantoTrace?.addEventListener("click", () => {
