@@ -608,6 +608,67 @@
     g.fillRect(x - hw - 9, bottomY - 18, width + 18, 18);
   }
 
+  // Very distant horizon reef ridge & misty sea spires (deepest parallax plane)
+  const deepHorizonReefCanvas = makeLayerCanvas();
+  (function buildDeepHorizonReef() {
+    const g = deepHorizonReefCanvas.getContext("2d");
+    const rng = mulberry32(419);
+    g.save();
+    g.translate(BLEED_X, BLEED_Y);
+
+    // Sweeping hazy ocean mountains far behind everything
+    const ridgeGrad = g.createLinearGradient(0, 260, 0, WORLD_H + 60);
+    ridgeGrad.addColorStop(0, "rgba(18, 72, 108, 0.24)");
+    ridgeGrad.addColorStop(0.55, "rgba(8, 38, 68, 0.42)");
+    ridgeGrad.addColorStop(1, "rgba(3, 14, 32, 0.62)");
+    g.fillStyle = ridgeGrad;
+
+    g.beginPath();
+    g.moveTo(-160, 960);
+    g.lineTo(-160, 470);
+    for (let x = -120; x <= 1760; x += 55) {
+      const ridge =
+        435 +
+        Math.sin(x * 0.0042 + 0.8) * 78 +
+        Math.cos(x * 0.011 + 1.4) * 34 +
+        (rng() - 0.5) * 26;
+      g.lineTo(x, ridge);
+    }
+    g.lineTo(1760, 960);
+    g.closePath();
+    g.fill();
+
+    // Distant silhouette sea arches & towering reef stacks
+    const stacks = [
+      { x: 350, y: 470, w: 120, h: 250 },
+      { x: 560, y: 505, w: 88, h: 210 },
+      { x: 800, y: 535, w: 150, h: 190 },
+      { x: 1035, y: 488, w: 104, h: 225 },
+      { x: 1255, y: 448, w: 132, h: 265 },
+    ];
+    for (const s of stacks) {
+      g.fillStyle = "rgba(10, 48, 82, 0.28)";
+      g.beginPath();
+      g.moveTo(s.x - s.w * 0.55, s.y + s.h);
+      g.quadraticCurveTo(s.x - s.w * 0.36, s.y + s.h * 0.35, s.x - s.w * 0.14, s.y);
+      g.quadraticCurveTo(s.x, s.y - 22, s.x + s.w * 0.2, s.y + 8);
+      g.quadraticCurveTo(s.x + s.w * 0.42, s.y + s.h * 0.45, s.x + s.w * 0.58, s.y + s.h);
+      g.closePath();
+      g.fill();
+
+      // Misty table-coral cap silhouettes jutting from distant spires
+      g.fillStyle = "rgba(22, 84, 122, 0.24)";
+      g.beginPath();
+      g.ellipse(s.x - s.w * 0.2, s.y + 42, 42 + rng() * 24, 7 + rng() * 4, -0.06, 0, Math.PI * 2);
+      g.fill();
+      g.beginPath();
+      g.ellipse(s.x + s.w * 0.24, s.y + 78, 36 + rng() * 20, 6 + rng() * 4, 0.08, 0, Math.PI * 2);
+      g.fill();
+    }
+
+    g.restore();
+  })();
+
   // Far submerged ruins silhouette layer
   const farRuinsCanvas = makeLayerCanvas();
   (function buildFarRuins() {
@@ -696,6 +757,115 @@
 
     g.restore();
   })();
+
+  // Secondary distant reefs layer (soft terraced mounds + misty branching coral silhouettes)
+  const distantReefsCanvas = makeLayerCanvas();
+  const distantReefLights = [];
+  (function buildDistantReefs() {
+    const g = distantReefsCanvas.getContext("2d");
+    const rng = mulberry32(3109);
+    g.save();
+    g.translate(BLEED_X, BLEED_Y);
+
+    function drawDistantBranch(x, y, len, angle, depth) {
+      if (depth <= 0 || len < 7) return;
+      const nx = x + Math.cos(angle) * len;
+      const ny = y + Math.sin(angle) * len;
+      g.strokeStyle = "rgba(14, 58, 92, 0.52)";
+      g.lineWidth = Math.max(1.5, depth * 1.9);
+      g.lineCap = "round";
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(nx, ny);
+      g.stroke();
+      if (depth === 1 && rng() > 0.35) {
+        distantReefLights.push({
+          x: nx,
+          y: ny,
+          r: 2.2 + rng() * 2.4,
+          phase: rng() * Math.PI * 2,
+          paletteIdx: rng() > 0.55 ? 0 : rng() > 0.4 ? 3 : 1,
+        });
+      }
+      drawDistantBranch(nx, ny, len * 0.72, angle - 0.38 - rng() * 0.14, depth - 1);
+      drawDistantBranch(nx, ny, len * 0.74, angle + 0.34 + rng() * 0.14, depth - 1);
+    }
+
+    // Soft terraced reef mounds framing the left, center-low, and right background
+    const mounds = [
+      { cx: 340, topY: 545, w: 460, h: 360 },
+      { cx: 560, topY: 588, w: 320, h: 300 },
+      { cx: 1035, topY: 575, w: 340, h: 315 },
+      { cx: 1265, topY: 530, w: 480, h: 370 },
+    ];
+    for (const m of mounds) {
+      const mGrad = g.createLinearGradient(0, m.topY, 0, m.topY + m.h);
+      mGrad.addColorStop(0, "rgba(16, 62, 98, 0.62)");
+      mGrad.addColorStop(0.45, "rgba(9, 36, 66, 0.72)");
+      mGrad.addColorStop(1, "rgba(4, 16, 36, 0.84)");
+      g.fillStyle = mGrad;
+      g.beginPath();
+      g.moveTo(m.cx - m.w * 0.55, m.topY + m.h);
+      g.quadraticCurveTo(m.cx - m.w * 0.42, m.topY + 18, m.cx, m.topY);
+      g.quadraticCurveTo(m.cx + m.w * 0.42, m.topY + 14, m.cx + m.w * 0.55, m.topY + m.h);
+      g.closePath();
+      g.fill();
+
+      // Subtle rim light along top contour
+      g.strokeStyle = "rgba(88, 198, 232, 0.16)";
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(m.cx - m.w * 0.36, m.topY + 38);
+      g.quadraticCurveTo(m.cx, m.topY - 2, m.cx + m.w * 0.36, m.topY + 36);
+      g.stroke();
+
+      // Distant coral fans / branching silhouettes crowning each mound
+      for (let i = 0; i < 4; i++) {
+        const bx = m.cx + (i - 1.5) * (m.w * 0.18) + (rng() - 0.5) * 28;
+        const by = m.topY + 18 + Math.abs(i - 1.5) * 18;
+        drawDistantBranch(bx, by, 26 + rng() * 18, -Math.PI * 0.5 + (rng() - 0.5) * 0.28, 3);
+      }
+
+      // Soft distant tiered table corals
+      for (let p = 0; p < 3; p++) {
+        const px = m.cx + (rng() - 0.5) * m.w * 0.55;
+        const py = m.topY + 34 + rng() * 48;
+        const prx = 24 + rng() * 32;
+        const pry = 6 + rng() * 5;
+        g.fillStyle = "rgba(18, 72, 108, 0.55)";
+        g.beginPath();
+        g.ellipse(px, py, prx, pry, (rng() - 0.5) * 0.12, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = "rgba(96, 224, 240, 0.22)";
+        g.lineWidth = 1.4;
+        g.stroke();
+        distantReefLights.push({
+          x: px + (rng() - 0.5) * prx * 0.8,
+          y: py - 1,
+          r: 2.0 + rng() * 1.8,
+          phase: rng() * Math.PI * 2,
+          paletteIdx: p % 2 === 0 ? 0 : 5,
+        });
+      }
+    }
+
+    g.restore();
+  })();
+
+  function renderDistantReefLights(time, px, py) {
+    ctx.save();
+    ctx.translate(px, py);
+    for (const d of distantReefLights) {
+      const shimmer = 0.35 + 0.35 * Math.sin(time * 1.3 + d.phase);
+      const col = activeMood.coralPalette[d.paletteIdx];
+      drawGlow(ctx, d.x, d.y, d.r * 5.2, col, shimmer * 0.26 * activeMood.glowBoost);
+      ctx.fillStyle = rgba(lerpRGB(col, [240, 255, 255], 0.45), shimmer * 0.68);
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r * 0.72, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
 
   // Midground Sanctuary Arch & Sunken Temple Ruins
   const midSanctuaryCanvas = makeLayerCanvas();
@@ -1951,23 +2121,390 @@
     ctx.restore();
   }
 
-  // Marine snow & rising bioluminescent spores
+  // =========================================================================
+  // LAYERED SEA PLANTS, GLOWING OCEAN DECORATIONS & GARLANDS
+  // =========================================================================
+
+  // Far swaying kelp forest & ribbon grass (behind central sanctuary)
+  const farSeaPlants = [];
+  (function initFarSeaPlants() {
+    const rng = mulberry32(6101);
+    const zones = [
+      [340, 565],
+      [620, 745],
+      [855, 985],
+      [1045, 1265],
+    ];
+    for (const [xMin, xMax] of zones) {
+      for (let i = 0; i < 6; i++) {
+        farSeaPlants.push({
+          x: lerp(xMin, xMax, rng()),
+          y: 640 + rng() * 140,
+          h: 170 + rng() * 210,
+          kind: rng() > 0.45 ? "kelp" : "ribbon",
+          phase: rng() * Math.PI * 2,
+          paletteIdx: rng() > 0.5 ? 0 : 5,
+          thickness: 2.5 + rng() * 3.5,
+        });
+      }
+    }
+  })();
+
+  // Midground lush sea plants growing around the sanctuary base & sunken steps
+  const midSeaPlants = [];
+  (function initMidSeaPlants() {
+    const rng = mulberry32(6203);
+    const clusters = [
+      { cx: 525, y: 695, count: 6 },
+      { cx: 615, y: 735, count: 5 },
+      { cx: 990, y: 728, count: 5 },
+      { cx: 1085, y: 688, count: 6 },
+      { cx: 710, y: 775, count: 4 },
+      { cx: 895, y: 772, count: 4 },
+    ];
+    for (const c of clusters) {
+      for (let i = 0; i < c.count; i++) {
+        const r = rng();
+        midSeaPlants.push({
+          x: c.cx + (rng() - 0.5) * 95,
+          y: c.y + (rng() - 0.5) * 18,
+          h: 72 + rng() * 115,
+          kind: r > 0.62 ? "kelp" : r > 0.32 ? "fern" : "spiral",
+          phase: rng() * Math.PI * 2,
+          paletteIdx: r > 0.7 ? 0 : r > 0.4 ? 5 : r > 0.2 ? 3 : 4,
+          lean: (rng() - 0.5) * 0.22,
+        });
+      }
+    }
+  })();
+
+  function renderSeaPlantGroup(list, time, px, py, alphaScale, isFar) {
+    ctx.save();
+    ctx.translate(px, py);
+    for (const p of list) {
+      const col = activeMood.coralPalette[p.paletteIdx];
+      const baseCol = isFar
+        ? lerpRGB([10, 48, 76], col, 0.22)
+        : lerpRGB([10, 56, 74], col, 0.36);
+      const tipCol = isFar ? lerpRGB(baseCol, col, 0.45) : lerpRGB(col, [235, 255, 255], 0.25);
+
+      const segs = isFar ? 9 : 11;
+      const grad = ctx.createLinearGradient(p.x, p.y, p.x, p.y - p.h);
+      grad.addColorStop(0, rgba(baseCol, alphaScale * 0.85));
+      grad.addColorStop(0.75, rgba(lerpRGB(baseCol, col, 0.55), alphaScale * 0.8));
+      grad.addColorStop(1, rgba(tipCol, alphaScale * (isFar ? 0.45 : 0.92)));
+
+      if (p.kind === "kelp" || p.kind === "ribbon") {
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = p.thickness || (isFar ? 3.5 : 4.2);
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        const pts = [];
+        for (let s = 0; s <= segs; s++) {
+          const st = s / segs;
+          const sway =
+            Math.sin(time * (isFar ? 0.75 : 1.05) + p.phase + st * 2.8) * st * (isFar ? 18 : 22) +
+            (p.lean || 0) * st * p.h;
+          const kx = p.x + sway;
+          const ky = p.y - st * p.h;
+          pts.push([kx, ky, st]);
+          if (s === 0) ctx.moveTo(kx, ky);
+          else ctx.lineTo(kx, ky);
+        }
+        ctx.stroke();
+
+        // Leaf blades / translucent buoys along kelp
+        if (p.kind === "kelp") {
+          for (let s = 2; s < pts.length - 1; s += 2) {
+            const [kx, ky, st] = pts[s];
+            const side = s % 4 === 0 ? 1 : -1;
+            const len = (isFar ? 18 : 22) * (1 - st * 0.35);
+            ctx.fillStyle = rgba(lerpRGB(baseCol, col, 0.45), alphaScale * (isFar ? 0.34 : 0.58));
+            ctx.beginPath();
+            ctx.moveTo(kx, ky);
+            ctx.quadraticCurveTo(kx + side * len * 0.6, ky - len * 0.45, kx + side * len, ky - len * 0.08);
+            ctx.quadraticCurveTo(kx + side * len * 0.55, ky + len * 0.25, kx, ky);
+            ctx.fill();
+            // Tiny glowing tip bulb on midground kelp
+            if (!isFar && s === pts.length - 2) {
+              ctx.fillStyle = rgba(tipCol, alphaScale * 0.85);
+              ctx.beginPath();
+              ctx.arc(kx + side * len, ky - len * 0.08, 2.2, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+      } else if (p.kind === "fern") {
+        // Graceful glowing sea-fern frond
+        const swayTop = Math.sin(time * 1.1 + p.phase) * 18;
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.quadraticCurveTo(p.x + swayTop * 0.45, p.y - p.h * 0.55, p.x + swayTop, p.y - p.h);
+        ctx.stroke();
+        const pairs = 7;
+        for (let k = 1; k <= pairs; k++) {
+          const st = k / (pairs + 1);
+          const fx = p.x + swayTop * st * st + swayTop * 0.45 * st * (1 - st);
+          const fy = p.y - st * p.h;
+          const span = (1 - Math.abs(st - 0.45) * 1.15) * 24;
+          ctx.strokeStyle = rgba(lerpRGB(baseCol, col, 0.72), alphaScale * 0.75);
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(fx - span, fy - 5);
+          ctx.quadraticCurveTo(fx, fy + 2, fx + span, fy - 5);
+          ctx.stroke();
+        }
+        drawGlow(ctx, p.x + swayTop, p.y - p.h, 24, col, alphaScale * 0.22 * activeMood.glowBoost);
+      } else if (p.kind === "spiral") {
+        // Helical luminous sea-whip coil
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        for (let s = 0; s <= 18; s++) {
+          const st = s / 18;
+          const coil = Math.sin(st * 11.5 - time * 1.5 + p.phase) * (7 + st * 7);
+          const sx = p.x + coil + Math.sin(time * 0.9 + p.phase) * st * 14;
+          const sy = p.y - st * p.h;
+          if (s === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        }
+        ctx.stroke();
+        const tipX = p.x + Math.sin(11.5 - time * 1.5 + p.phase) * 14 + Math.sin(time * 0.9 + p.phase) * 14;
+        const tipY = p.y - p.h;
+        drawGlow(ctx, tipX, tipY, 20, col, alphaScale * 0.34 * activeMood.glowBoost);
+        ctx.fillStyle = rgba(tipCol, alphaScale * 0.92);
+        ctx.beginPath();
+        ctx.arc(tipX, tipY, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  // Glowing crystal spires nestled along sanctuary steps & ancient ledges
+  const glowCrystals = [
+    { x: 642, y: 690, count: 4, scale: 1.0, paletteIdx: 0, phase: 0.4 },
+    { x: 962, y: 688, count: 4, scale: 1.05, paletteIdx: 1, phase: 1.6 },
+    { x: 525, y: 745, count: 3, scale: 0.9, paletteIdx: 3, phase: 2.3 },
+    { x: 1085, y: 735, count: 3, scale: 0.95, paletteIdx: 4, phase: 3.1 },
+    { x: 740, y: 760, count: 3, scale: 0.72, paletteIdx: 0, phase: 4.0 },
+    { x: 868, y: 760, count: 3, scale: 0.75, paletteIdx: 5, phase: 4.8 },
+  ];
+
+  // Tethered bioluminescent pearl lanterns / sea-orbs framing the sanctuary
+  const seaLanterns = [
+    { ax: 678, ay: 256, len: 92, r: 9.5, paletteIdx: 0, phase: 0.2 },
+    { ax: 922, ay: 250, len: 104, r: 9.5, paletteIdx: 1, phase: 1.7 },
+    { ax: 742, ay: 295, len: 56, r: 6.5, paletteIdx: 2, phase: 2.9 },
+    { ax: 862, ay: 290, len: 62, r: 6.5, paletteIdx: 0, phase: 4.1 },
+  ];
+
+  // Hanging luminous vine garlands draping beneath the sanctuary arch & walls
+  const garlands = [
+    { x0: 598, y0: 256, x1: 718, y1: 252, sag: 46, beads: 9, paletteIdx: 0, phase: 0.5 },
+    { x0: 882, y0: 248, x1: 1004, y1: 244, sag: 44, beads: 9, paletteIdx: 5, phase: 1.9 },
+    { x0: 710, y0: 330, x1: 890, y1: 326, sag: 34, beads: 11, paletteIdx: 2, phase: 3.2 },
+  ];
+
+  // Glowing sea stars resting on steps & ancient stone ledges
+  const seaStars = [
+    { x: 762, y: 690, r: 9, rot: 0.3, paletteIdx: 2, phase: 0.6 },
+    { x: 855, y: 716, r: 10, rot: -0.5, paletteIdx: 1, phase: 1.8 },
+    { x: 696, y: 738, r: 8.5, rot: 0.8, paletteIdx: 0, phase: 2.7 },
+  ];
+
+  function renderOceanDecorations(time, px, py) {
+    ctx.save();
+    ctx.translate(px, py);
+
+    // 1. Hanging bioluminescent pearl vine garlands across the sanctuary arch
+    for (const gar of garlands) {
+      const col = activeMood.coralPalette[gar.paletteIdx];
+      const sway = Math.sin(time * 0.9 + gar.phase) * 7;
+      const cx = (gar.x0 + gar.x1) * 0.5 + sway;
+      const cy = (gar.y0 + gar.y1) * 0.5 + gar.sag;
+
+      ctx.strokeStyle = rgba(lerpRGB(col, [40, 110, 130], 0.55), 0.42);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(gar.x0, gar.y0);
+      ctx.quadraticCurveTo(cx, cy, gar.x1, gar.y1);
+      ctx.stroke();
+
+      for (let i = 1; i < gar.beads; i++) {
+        const t = i / gar.beads;
+        const bx = (1 - t) * (1 - t) * gar.x0 + 2 * (1 - t) * t * cx + t * t * gar.x1;
+        const by = (1 - t) * (1 - t) * gar.y0 + 2 * (1 - t) * t * cy + t * t * gar.y1;
+        const pulse = 0.58 + 0.38 * Math.sin(time * 1.9 + gar.phase + i * 0.7);
+        const wake = pulseEnergyAt(bx, by);
+        const gA = clamp((pulse + wake * 0.8) * activeMood.glowBoost, 0.3, 1.35);
+        const br = i % 2 === 0 ? 3.2 : 2.1;
+        drawGlow(ctx, bx, by + 3, br * 6.5, col, gA * 0.3);
+        ctx.fillStyle = rgba(lerpRGB(col, [255, 255, 255], 0.6), clamp(gA * 0.9, 0.4, 1));
+        ctx.beginPath();
+        ctx.arc(bx, by + 3, br, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 2. Floating tethered bioluminescent sea lanterns / pearl orbs
+    for (const l of seaLanterns) {
+      const col = activeMood.coralPalette[l.paletteIdx];
+      const sway = Math.sin(time * 0.85 + l.phase) * 14;
+      const bob = Math.cos(time * 1.2 + l.phase) * 5;
+      const ox = l.ax + sway;
+      const oy = l.ay + l.len + bob;
+      const wake = pulseEnergyAt(ox, oy);
+      const glow = clamp((0.68 + 0.25 * Math.sin(time * 1.7 + l.phase) + wake * 0.7) * activeMood.glowBoost, 0.3, 1.45);
+
+      // Delicate glowing tether filament
+      ctx.strokeStyle = rgba(col, 0.34);
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(l.ax, l.ay);
+      ctx.quadraticCurveTo(l.ax + sway * 0.35, l.ay + l.len * 0.5, ox, oy - l.r * 0.6);
+      ctx.stroke();
+
+      drawGlow(ctx, ox, oy, l.r * 6.2, col, glow * 0.42);
+
+      // Outer translucent orb halo
+      ctx.fillStyle = rgba(col, 0.32);
+      ctx.beginPath();
+      ctx.arc(ox, oy, l.r * 1.35, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Inner luminous pearl core
+      const pGrad = ctx.createRadialGradient(ox - l.r * 0.25, oy - l.r * 0.25, 1, ox, oy, l.r);
+      pGrad.addColorStop(0, "rgba(255, 255, 255, 0.96)");
+      pGrad.addColorStop(0.55, rgba(col, 0.92));
+      pGrad.addColorStop(1, rgba(lerpRGB(col, [12, 42, 72], 0.4), 0.78));
+      ctx.fillStyle = pGrad;
+      ctx.beginPath();
+      ctx.arc(ox, oy, l.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 3. Glowing deep-sea crystal clusters
+    for (const c of glowCrystals) {
+      const col = activeMood.coralPalette[c.paletteIdx];
+      const wake = pulseEnergyAt(c.x, c.y);
+      const glow = clamp((0.62 + 0.22 * Math.sin(time * 1.4 + c.phase) + wake * 0.8) * activeMood.glowBoost, 0.3, 1.45);
+      drawGlow(ctx, c.x, c.y - 16 * c.scale, 54 * c.scale, col, glow * 0.34);
+
+      const shards = [
+        { dx: -11, h: 24, w: 6.5, tilt: -0.34 },
+        { dx: -2, h: 38, w: 8.5, tilt: -0.06 },
+        { dx: 9, h: 28, w: 7, tilt: 0.24 },
+        { dx: 17, h: 17, w: 5, tilt: 0.48 },
+      ];
+      for (let i = 0; i < Math.min(c.count, shards.length); i++) {
+        const s = shards[i];
+        const sx = c.x + s.dx * c.scale;
+        const sy = c.y;
+        const sh = s.h * c.scale;
+        const sw = s.w * c.scale;
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(s.tilt);
+
+        const crGrad = ctx.createLinearGradient(0, 0, 0, -sh);
+        crGrad.addColorStop(0, rgba(lerpRGB([8, 28, 52], col, 0.42), 0.92));
+        crGrad.addColorStop(0.62, rgba(col, 0.84));
+        crGrad.addColorStop(1, rgba(lerpRGB(col, [255, 255, 255], 0.72), 0.96));
+        ctx.fillStyle = crGrad;
+
+        ctx.beginPath();
+        ctx.moveTo(-sw * 0.5, 0);
+        ctx.lineTo(-sw * 0.45, -sh * 0.72);
+        ctx.lineTo(0, -sh);
+        ctx.lineTo(sw * 0.48, -sh * 0.68);
+        ctx.lineTo(sw * 0.5, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        // Crisp inner crystal facet glint
+        ctx.fillStyle = "rgba(255, 255, 255, 0.36)";
+        ctx.beginPath();
+        ctx.moveTo(-sw * 0.12, -sh * 0.12);
+        ctx.lineTo(-sw * 0.32, -sh * 0.7);
+        ctx.lineTo(0, -sh);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // 4. Tiny glowing sea stars perched on sunken sanctuary steps
+    for (const st of seaStars) {
+      const col = activeMood.coralPalette[st.paletteIdx];
+      const pulse = 0.58 + 0.3 * Math.sin(time * 1.6 + st.phase);
+      drawGlow(ctx, st.x, st.y, st.r * 3.4, col, pulse * 0.28 * activeMood.glowBoost);
+      ctx.save();
+      ctx.translate(st.x, st.y);
+      ctx.rotate(st.rot);
+      ctx.fillStyle = rgba(lerpRGB(col, [255, 255, 255], 0.3), 0.92);
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const rad = i % 2 === 0 ? st.r : st.r * 0.42;
+        const a = (Math.PI * i) / 5;
+        if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad * 0.62);
+        else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad * 0.62);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  // Marine snow, far bokeh motes & rising bioluminescent spores (3 depth planes!)
+  const farMotes = [];
   const motes = [];
+  const fgMotes = [];
   const burstSpores = [];
   (function initMotes() {
     const rng = mulberry32(7741);
-    for (let i = 0; i < 165; i++) {
-      const isSpore = rng() > 0.66;
-      motes.push({
-        x: rng() * (WORLD_W + 160) - 80,
+    // Soft out-of-focus bokeh particles floating far in the blue abyss
+    for (let i = 0; i < 42; i++) {
+      farMotes.push({
+        x: rng() * (WORLD_W + 200) - 100,
         y: rng() * WORLD_H,
-        r: isSpore ? 1.4 + rng() * 2.6 : 0.8 + rng() * 2.2,
-        vy: isSpore ? -(8 + rng() * 18) : 5 + rng() * 13,
-        drift: 8 + rng() * 22,
+        r: 4 + rng() * 9.5,
+        vy: -(2 + rng() * 6),
+        vx: (rng() - 0.5) * 8,
         phase: rng() * Math.PI * 2,
-        depth: 0.25 + rng() * 0.9,
+        paletteIdx: rng() > 0.45 ? 0 : rng() > 0.5 ? 3 : 1,
+      });
+    }
+    // Midground marine snow & drifting bioluminescent plankton
+    for (let i = 0; i < 175; i++) {
+      const isSpore = rng() > 0.58;
+      motes.push({
+        x: rng() * (WORLD_W + 180) - 90,
+        y: rng() * WORLD_H,
+        r: isSpore ? 1.4 + rng() * 2.7 : 0.8 + rng() * 2.0,
+        vy: isSpore ? -(8 + rng() * 19) : 5 + rng() * 13,
+        drift: 8 + rng() * 24,
+        phase: rng() * Math.PI * 2,
+        depth: 0.32 + rng() * 0.55,
         isSpore,
         paletteIdx: Math.floor(rng() * 6),
+      });
+    }
+    // Crisp foreground sparks reacting subtly to cursor movement
+    for (let i = 0; i < 38; i++) {
+      fgMotes.push({
+        x: rng() * (WORLD_W + 140) - 70,
+        y: rng() * WORLD_H,
+        r: 1.8 + rng() * 2.6,
+        vy: -(10 + rng() * 18),
+        vx: 0,
+        drift: 14 + rng() * 26,
+        phase: rng() * Math.PI * 2,
+        paletteIdx: rng() > 0.5 ? 0 : rng() > 0.45 ? 2 : 1,
       });
     }
   })();
@@ -1985,6 +2522,15 @@
   let bubbleTimer = 0;
 
   function updateAtmosphere(dt, time) {
+    for (const fm of farMotes) {
+      fm.y += fm.vy * dt;
+      fm.x += (fm.vx + Math.sin(time * 0.35 + fm.phase) * 5) * dt;
+      if (fm.y < -30) fm.y = WORLD_H + 30;
+      if (fm.y > WORLD_H + 30) fm.y = -30;
+      if (fm.x < -120) fm.x = WORLD_W + 120;
+      if (fm.x > WORLD_W + 120) fm.x = -120;
+    }
+
     for (const m of motes) {
       m.y += m.vy * dt;
       m.x += Math.sin(time * 0.55 + m.phase) * m.drift * 0.35 * dt;
@@ -1992,6 +2538,23 @@
       if (m.y > WORLD_H + 20) m.y = -20;
       if (m.x < -100) m.x = WORLD_W + 100;
       if (m.x > WORLD_W + 100) m.x = -100;
+    }
+
+    for (const fg of fgMotes) {
+      fg.y += fg.vy * dt;
+      fg.x += (fg.vx + Math.sin(time * 0.72 + fg.phase) * fg.drift * 0.42) * dt;
+      fg.vx *= Math.pow(0.25, dt);
+      if (pointer.active) {
+        const dx = fg.x - pointer.wx;
+        const dy = fg.y - pointer.wy;
+        const d = Math.hypot(dx, dy);
+        if (d < 110 && d > 1) {
+          fg.vx += (dx / d) * (1 - d / 110) * 140 * dt;
+        }
+      }
+      if (fg.y < -24) fg.y = WORLD_H + 24;
+      if (fg.x < -100) fg.x = WORLD_W + 100;
+      if (fg.x > WORLD_W + 100) fg.x = -100;
     }
 
     for (let i = burstSpores.length - 1; i >= 0; i--) {
@@ -2036,8 +2599,18 @@
     }
   }
 
+  function renderFarBokehMotes(time, px, py) {
+    for (const fm of farMotes) {
+      const x = fm.x + px * 0.16;
+      const y = fm.y + py * 0.14;
+      const twinkle = 0.42 + 0.34 * Math.sin(time * 0.9 + fm.phase);
+      const col = activeMood.coralPalette[fm.paletteIdx];
+      drawGlow(ctx, x, y, fm.r * 2.5, col, twinkle * 0.24 * activeMood.glowBoost);
+    }
+  }
+
   function renderAtmosphere(time, px, py) {
-    // 1. Marine snow & floating bioluminescent spores
+    // 1. Midground marine snow & floating bioluminescent spores
     for (const m of motes) {
       const x = m.x + px * m.depth * 1.15;
       const y = m.y + py * m.depth * 1.05;
@@ -2047,10 +2620,23 @@
         drawGlow(ctx, x, y, m.r * 4.5, col, twinkle * 0.28 * activeMood.glowBoost);
         ctx.fillStyle = rgba(lerpRGB(col, [255, 255, 255], 0.5), twinkle * 0.85);
       } else {
-        ctx.fillStyle = rgba(activeMood.rayColor, twinkle * 0.34);
+        ctx.fillStyle = rgba(activeMood.rayColor, twinkle * 0.36);
       }
       ctx.beginPath();
       ctx.arc(x, y, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 1b. Crisp glowing foreground plankton sparks
+    for (const fg of fgMotes) {
+      const x = fg.x + px * 1.08;
+      const y = fg.y + py * 0.95;
+      const twinkle = 0.55 + 0.45 * Math.sin(time * 2.7 + fg.phase);
+      const col = activeMood.coralPalette[fg.paletteIdx];
+      drawGlow(ctx, x, y, fg.r * 5.2, col, twinkle * 0.34 * activeMood.glowBoost);
+      ctx.fillStyle = rgba(lerpRGB(col, [255, 255, 255], 0.65), twinkle * 0.94);
+      ctx.beginPath();
+      ctx.arc(x, y, fg.r * 0.72, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -2246,13 +2832,34 @@
     // 1. Deep-blue water gradient & sunlit crest
     renderWaterBackdrop();
 
+    // 1b. Deepest ocean horizon reef ridge & misty sea spires
+    ctx.drawImage(
+      deepHorizonReefCanvas,
+      -BLEED_X + pointer.x * 0.09,
+      -BLEED_Y + pointer.y * 0.07
+    );
+
+    // 1c. Far out-of-focus bokeh floating particles drifting in the deep blue haze
+    renderFarBokehMotes(simTime, pointer.x, pointer.y);
+
     // 2. Distant submerged ruins & aqueduct silhouette
     ctx.drawImage(
       farRuinsCanvas,
       -BLEED_X + pointer.x * 0.18,
       -BLEED_Y + pointer.y * 0.14
     );
-    renderDepthFog(0.26, activeMood.fogFar);
+    renderDepthFog(0.24, activeMood.fogFar);
+
+    // 2b. Distant swaying kelp forest & ribbon sea grass
+    renderSeaPlantGroup(farSeaPlants, simTime, pointer.x * 0.24, pointer.y * 0.18, 0.58, true);
+
+    // 2c. Secondary distant reefs with glowing polyp lights
+    ctx.drawImage(
+      distantReefsCanvas,
+      -BLEED_X + pointer.x * 0.26,
+      -BLEED_Y + pointer.y * 0.2
+    );
+    renderDistantReefLights(simTime, pointer.x * 0.26, pointer.y * 0.2);
 
     // 3. Soft diagonal volumetric god rays behind midground arch
     renderGodRays(simTime, pointer.x);
@@ -2277,8 +2884,14 @@
     );
     renderRunes("mid", simTime, pointer.x * 0.36, pointer.y * 0.28);
 
+    // 5b. Glowing ocean decorations (pearl garlands, tethered sea lanterns, crystal clusters, sea stars)
+    renderOceanDecorations(simTime, pointer.x * 0.36, pointer.y * 0.28);
+
+    // 5c. Midground swaying sea plants (kelp, sea ferns, helical sea-whips)
+    renderSeaPlantGroup(midSeaPlants, simTime, pointer.x * 0.44, pointer.y * 0.34, 0.88, false);
+
     // Warm abyssal blue haze separating midground ruins from foreground walls
-    renderDepthFog(0.14, activeMood.fogMid);
+    renderDepthFog(0.12, activeMood.fogMid);
 
     // Animated water surface caustics drifting across the deep corridor behind closer walls
     renderSurfaceCaustics(simTime);
