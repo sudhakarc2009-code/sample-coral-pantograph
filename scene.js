@@ -3612,6 +3612,14 @@
         addCollisionPing(s.x + nx * SENTRY_RADIUS, s.y + ny * SENTRY_RADIUS, [255, 84, 138]);
         emitDetection("PLAYER", "CONTACT", s.x, s.y, 480, 1.1, 350);
         triggerFeedback("error", s.x, s.y - 18, "✕ DETECTED");
+        if (appMode === "playing" && invulnTimer <= 0) {
+          playerHull = Math.max(0, playerHull - 1);
+          invulnTimer = 1.6;
+          updateHullHud();
+          if (playerHull <= 0) {
+            triggerGameOver();
+          }
+        }
       }
     }
   }
@@ -5768,6 +5776,82 @@
   const lcEchoesEl = document.getElementById("lc-echoes");
   const btnLcNext = document.getElementById("btn-lc-next");
   const btnLcReplay = document.getElementById("btn-lc-replay");
+  const btnLcRestart = document.getElementById("btn-lc-restart");
+
+  const startScreen = document.getElementById("start-screen");
+  const pauseScreen = document.getElementById("pause-screen");
+  const gameoverScreen = document.getElementById("gameover-screen");
+  const btnStartPlay = document.getElementById("btn-start-play");
+  const btnPauseResume = document.getElementById("btn-pause-resume");
+  const btnPauseRestart = document.getElementById("btn-pause-restart");
+  const btnPauseTitle = document.getElementById("btn-pause-title");
+  const btnGoRestart = document.getElementById("btn-go-restart");
+  const btnGoTitle = document.getElementById("btn-go-title");
+  const goStageEl = document.getElementById("go-stage");
+  const goEchoesEl = document.getElementById("go-echoes");
+  const goProgressEl = document.getElementById("go-progress");
+  const hubHullEl = document.getElementById("hub-hull-val");
+
+  let appMode = "start"; // "start" | "playing" | "paused" | "complete" | "gameover"
+  let playerHull = 3;
+  const MAX_HULL = 3;
+  let invulnTimer = 0;
+
+  function updateHullHud() {
+    if (!hubHullEl) return;
+    hubHullEl.textContent = "●".repeat(playerHull) + "○".repeat(MAX_HULL - playerHull);
+    hubHullEl.classList.toggle("is-low", playerHull <= 1);
+    hubHullEl.setAttribute("aria-label", `Hull integrity ${playerHull} of ${MAX_HULL}`);
+  }
+
+  function showScreen(mode) {
+    appMode = mode;
+    if (startScreen) startScreen.hidden = mode !== "start";
+    if (pauseScreen) pauseScreen.hidden = mode !== "paused";
+    if (gameoverScreen) gameoverScreen.hidden = mode !== "gameover";
+    if (lcModal) lcModal.hidden = mode !== "complete";
+    paused = mode === "paused" || mode === "complete" || mode === "gameover";
+    btnPause?.setAttribute("aria-pressed", String(mode === "paused"));
+    btnPause?.setAttribute("aria-label", mode === "paused" ? "Resume animation" : "Pause animation");
+  }
+
+  function resetGame(targetMode = "playing") {
+    playerHull = MAX_HULL;
+    invulnTimer = 0;
+    updateHullHud();
+    gameState.stage = 1;
+    player.x = 800;
+    player.y = 486;
+    player.vx = 0;
+    player.vy = 0;
+    player.targetX = null;
+    player.targetY = null;
+    for (const ec of echoes) {
+      ec.found = false;
+      ec.pulse = 0;
+    }
+    refreshEchoHud();
+    resetSwitchSequence();
+    clearTraces();
+    setProjectionPattern("live");
+    for (const s of sentries) {
+      s.state = "patrol";
+      s.alertLevel = 0;
+      s.stateTimer = 0;
+    }
+    soundLevel = 0;
+    showScreen(targetMode);
+  }
+
+  function triggerGameOver() {
+    if (appMode === "gameover") return;
+    const echoesFound = echoes.reduce((acc, e) => acc + (e.found ? 1 : 0), 0);
+    if (goStageEl) goStageEl.textContent = String(gameState.stage);
+    if (goEchoesEl) goEchoesEl.textContent = `${echoesFound}/${echoes.length}`;
+    if (goProgressEl) goProgressEl.textContent = `${gameState.puzzleCompletion.overallPct}%`;
+    playWarningSound();
+    showScreen("gameover");
+  }
 
   function showLevelComplete() {
     if (!lcModal) return;
@@ -5776,12 +5860,24 @@
     if (lcAccEl) lcAccEl.textContent = `${tracer.accuracy}%`;
     if (lcCovEl) lcCovEl.textContent = `${tracer.coverage}%`;
     if (lcEchoesEl) lcEchoesEl.textContent = `${echoesFound}/${echoes.length}`;
-    lcModal.hidden = false;
+    showScreen("complete");
   }
 
   function hideLevelComplete() {
-    if (lcModal) lcModal.hidden = true;
+    if (appMode === "complete") showScreen("playing");
   }
+
+  btnStartPlay?.addEventListener("click", () => {
+    showScreen("playing");
+    spawnPulse(player.x, player.y, 0.9);
+    playPulseChime(0.5);
+  });
+  btnPauseResume?.addEventListener("click", () => showScreen("playing"));
+  btnPauseRestart?.addEventListener("click", () => resetGame("playing"));
+  btnPauseTitle?.addEventListener("click", () => resetGame("start"));
+  btnGoRestart?.addEventListener("click", () => resetGame("playing"));
+  btnGoTitle?.addEventListener("click", () => resetGame("start"));
+  btnLcRestart?.addEventListener("click", () => resetGame("playing"));
 
   btnLcReplay?.addEventListener("click", () => {
     hideLevelComplete();
@@ -6482,6 +6578,7 @@
     if (!paused) {
       const motionDt = reducedMotion ? dt * 0.22 : dt;
       simTime += motionDt;
+      invulnTimer = Math.max(0, invulnTimer - motionDt);
       updatePlayer(motionDt, simTime);
       updateReactiveCorals(motionDt, simTime);
       updateDetectionSystem(motionDt);
@@ -6840,9 +6937,8 @@
   // Pause button
   const btnPause = document.getElementById("btn-pause");
   function togglePause() {
-    paused = !paused;
-    btnPause.setAttribute("aria-pressed", String(paused));
-    btnPause.setAttribute("aria-label", paused ? "Resume animation" : "Pause animation");
+    if (appMode === "start" || appMode === "gameover" || appMode === "complete") return;
+    showScreen(appMode === "paused" ? "playing" : "paused");
   }
   btnPause.addEventListener("click", togglePause);
 

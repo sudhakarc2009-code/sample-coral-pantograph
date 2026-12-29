@@ -36,6 +36,11 @@
           <span class="hub-dot" id="hub-sentry-dot" aria-hidden="true"></span>
           <span class="hub-v" id="hub-sentry-val">Patrol</span>
         </div>
+        <div class="hub-divider" aria-hidden="true"></div>
+        <div class="hub-cell">
+          <span class="hub-k">Hull</span>
+          <span class="hub-v hub-hull" id="hub-hull-val" aria-label="Hull integrity 3 of 3">●●●</span>
+        </div>
       </section>
 
       <header class="hud-title" id="hud-title">
@@ -286,7 +291,77 @@
           </div>
           <div class="lc-actions">
             <button type="button" class="lc-btn" id="btn-lc-replay">Replay</button>
+            <button type="button" class="lc-btn" id="btn-lc-restart">Restart</button>
             <button type="button" class="lc-btn is-primary" id="btn-lc-next">Next Stage →</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Start Screen Overlay -->
+      <div class="level-modal screen-start" id="start-screen" role="dialog" aria-modal="true" aria-labelledby="start-title">
+        <div class="lc-card">
+          <span class="lc-eyebrow">Submerged Ruins · Sector IV</span>
+          <h2 id="start-title">Abyssal Sanctum</h2>
+          <p class="lc-sub">
+            Navigate glowing coral shelves, align the pantograph relays, avoid sound-sensitive sentries, and trace the ancient blueprint.
+          </p>
+          <div class="lc-stats">
+            <div class="lc-stat">
+              <span class="lc-k">Move</span>
+              <span class="lc-v lc-v-sm">WASD / ↑↓←→</span>
+            </div>
+            <div class="lc-stat">
+              <span class="lc-k">Stealth</span>
+              <span class="lc-v lc-v-sm">X / Ctrl</span>
+            </div>
+            <div class="lc-stat">
+              <span class="lc-k">Trace</span>
+              <span class="lc-v lc-v-sm">R Key</span>
+            </div>
+          </div>
+          <div class="lc-actions">
+            <button type="button" class="lc-btn is-primary" id="btn-start-play">Start Dive</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pause Menu Overlay -->
+      <div class="level-modal" id="pause-screen" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
+        <div class="lc-card">
+          <span class="lc-eyebrow">Paused</span>
+          <h2 id="pause-title">Dive Suspended</h2>
+          <p class="lc-sub">Take a breath and plan your next path through the tide barriers.</p>
+          <div class="lc-actions lc-actions-col">
+            <button type="button" class="lc-btn is-primary" id="btn-pause-resume">Resume</button>
+            <button type="button" class="lc-btn" id="btn-pause-restart">Restart Dive</button>
+            <button type="button" class="lc-btn" id="btn-pause-title">Return to Title</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Game Over Overlay -->
+      <div class="level-modal screen-gameover" id="gameover-screen" role="dialog" aria-modal="true" aria-labelledby="go-title" hidden>
+        <div class="lc-card lc-card-danger">
+          <span class="lc-eyebrow lc-eyebrow-danger">Signal Lost</span>
+          <h2 id="go-title">Detected by Sentries</h2>
+          <p class="lc-sub">Your diver suit hull was overwhelmed by the central walkway sentries.</p>
+          <div class="lc-stats">
+            <div class="lc-stat">
+              <span class="lc-k">Stage</span>
+              <span class="lc-v" id="go-stage">1</span>
+            </div>
+            <div class="lc-stat">
+              <span class="lc-k">Echoes</span>
+              <span class="lc-v" id="go-echoes">0/4</span>
+            </div>
+            <div class="lc-stat">
+              <span class="lc-k">Progress</span>
+              <span class="lc-v" id="go-progress">0%</span>
+            </div>
+          </div>
+          <div class="lc-actions">
+            <button type="button" class="lc-btn" id="btn-go-title">Title</button>
+            <button type="button" class="lc-btn is-primary" id="btn-go-restart">Restart Dive</button>
           </div>
         </div>
       </div>
