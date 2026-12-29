@@ -306,7 +306,7 @@
     grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
     gctx.fillStyle = grad;
     gctx.fillRect(0, 0, size, size);
-    if (glowCanvasCache.size > 48) {
+    if (glowCanvasCache.size > 96) {
       const firstKey = glowCanvasCache.keys().next().value;
       glowCanvasCache.delete(firstKey);
     }
@@ -885,6 +885,18 @@
     g.restore();
   })();
 
+  // Recessed left & right wall alcoves (positioned cleanly above coral shelf crowns)
+  const leftAlcoves = [
+    { x: 112, y: 172, w: 68, h: 118 },
+    { x: 248, y: 354, w: 72, h: 118 },
+    { x: 358, y: 548, w: 66, h: 110 },
+  ];
+  const rightAlcoves = [
+    { x: 1318, y: 136, w: 66, h: 116 },
+    { x: 1214, y: 334, w: 72, h: 116 },
+    { x: 1114, y: 526, w: 66, h: 108 },
+  ];
+
   // Left & Right Towering Ancient Walls (closer canyon plane)
   const mainWallsCanvas = makeLayerCanvas();
   (function buildMainWalls() {
@@ -917,21 +929,16 @@
     );
 
     // Recessed vertical alcove panels on left ancient wall
-    const leftAlcoves = [
-      { x: 112, y: 185, w: 68, h: 120 },
-      { x: 248, y: 390, w: 72, h: 128 },
-      { x: 358, y: 575, w: 66, h: 112 },
-    ];
     for (const a of leftAlcoves) {
-      g.fillStyle = "rgba(4, 14, 28, 0.72)";
+      g.fillStyle = "rgba(4, 14, 28, 0.78)";
       g.beginPath();
       g.arc(a.x + a.w * 0.5, a.y + a.w * 0.5, a.w * 0.5, Math.PI, 0, false);
       g.lineTo(a.x + a.w, a.y + a.h);
       g.lineTo(a.x, a.y + a.h);
       g.closePath();
       g.fill();
-      g.strokeStyle = "rgba(116, 214, 245, 0.2)";
-      g.lineWidth = 2;
+      g.strokeStyle = "rgba(116, 214, 245, 0.24)";
+      g.lineWidth = 2.2;
       g.stroke();
       // Interior beveled stone frame
       g.strokeStyle = "rgba(1, 6, 16, 0.6)";
@@ -965,22 +972,20 @@
     );
 
     // Recessed right wall alcoves
-    const rightAlcoves = [
-      { x: 1318, y: 206, w: 66, h: 122 },
-      { x: 1214, y: 404, w: 72, h: 124 },
-      { x: 1114, y: 586, w: 66, h: 108 },
-    ];
     for (const a of rightAlcoves) {
-      g.fillStyle = "rgba(4, 14, 28, 0.72)";
+      g.fillStyle = "rgba(4, 14, 28, 0.78)";
       g.beginPath();
       g.arc(a.x + a.w * 0.5, a.y + a.w * 0.5, a.w * 0.5, Math.PI, 0, false);
       g.lineTo(a.x + a.w, a.y + a.h);
       g.lineTo(a.x, a.y + a.h);
       g.closePath();
       g.fill();
-      g.strokeStyle = "rgba(116, 214, 245, 0.2)";
-      g.lineWidth = 2;
+      g.strokeStyle = "rgba(116, 214, 245, 0.24)";
+      g.lineWidth = 2.2;
       g.stroke();
+      g.strokeStyle = "rgba(1, 6, 16, 0.6)";
+      g.lineWidth = 4;
+      g.strokeRect(a.x + 8, a.y + a.w * 0.5, a.w - 16, a.h - a.w * 0.5 - 6);
     }
 
     // Carved right wall buttress pillar
@@ -1107,18 +1112,18 @@
     { x: 966, y: 392, type: "wave", size: 17, phase: 1.9, layer: "mid", sec: true },
     { x: 966, y: 458, type: "eye", size: 18, phase: 2.6, layer: "mid", sec: false },
     { x: 966, y: 526, type: "trident", size: 18, phase: 3.3, layer: "mid", sec: false },
-    // Left main wall runes
-    { x: 146, y: 245, type: "spiral", size: 22, phase: 0.4, layer: "wall", sec: false },
-    { x: 284, y: 456, type: "eye", size: 24, phase: 1.7, layer: "wall", sec: true },
-    { x: 391, y: 632, type: "diamond", size: 20, phase: 2.5, layer: "wall", sec: false },
-    { x: 86, y: 422, type: "trident", size: 20, phase: 3.6, layer: "wall", sec: false },
-    { x: 176, y: 562, type: "wave", size: 22, phase: 4.1, layer: "wall", sec: false },
-    // Right main wall runes
-    { x: 1351, y: 268, type: "spiral", size: 22, phase: 0.9, layer: "wall", sec: true },
-    { x: 1250, y: 468, type: "eye", size: 24, phase: 2.2, layer: "wall", sec: false },
-    { x: 1147, y: 642, type: "diamond", size: 20, phase: 3.1, layer: "wall", sec: false },
-    { x: 1455, y: 420, type: "trident", size: 21, phase: 4.4, layer: "wall", sec: false },
-    { x: 1355, y: 560, type: "wave", size: 22, phase: 5.0, layer: "wall", sec: true },
+    // Left main wall runes (centered cleanly inside recessed alcoves above coral crowns)
+    { x: 146, y: 230, type: "spiral", size: 22, phase: 0.4, layer: "wall", sec: false },
+    { x: 284, y: 410, type: "eye", size: 23, phase: 1.7, layer: "wall", sec: true },
+    { x: 391, y: 602, type: "diamond", size: 20, phase: 2.5, layer: "wall", sec: false },
+    { x: 76, y: 422, type: "trident", size: 20, phase: 3.6, layer: "wall", sec: false },
+    { x: 148, y: 588, type: "wave", size: 22, phase: 4.1, layer: "wall", sec: false },
+    // Right main wall runes (centered cleanly inside recessed alcoves above coral crowns)
+    { x: 1351, y: 194, type: "spiral", size: 22, phase: 0.9, layer: "wall", sec: true },
+    { x: 1250, y: 390, type: "eye", size: 23, phase: 2.2, layer: "wall", sec: false },
+    { x: 1147, y: 580, type: "diamond", size: 20, phase: 3.1, layer: "wall", sec: false },
+    { x: 1475, y: 410, type: "trident", size: 21, phase: 4.4, layer: "wall", sec: false },
+    { x: 1405, y: 572, type: "wave", size: 22, phase: 5.0, layer: "wall", sec: true },
   ];
 
   function drawRuneShape(g, r) {
@@ -1231,27 +1236,29 @@
   // =========================================================================
 
   // Six cascading main coral shelves jutting from the ancient walls + 2 fg edges
+  // Intentional color themes create warm-vs-cool focal harmony against deep-blue water
   const shelfDefs = [
-    // Left upper
-    { id: "L1", side: 1, x: 175, y: 318, w: 295, h: 48, seed: 11, layer: "wall" },
-    // Left middle (hero glowing shelf)
-    { id: "L2", side: 1, x: 268, y: 512, w: 342, h: 56, seed: 23, layer: "wall" },
-    // Left lower
-    { id: "L3", side: 1, x: 355, y: 716, w: 330, h: 58, seed: 37, layer: "wall" },
-    // Right upper
-    { id: "R1", side: -1, x: 1418, y: 276, w: 290, h: 46, seed: 49, layer: "wall" },
-    // Right middle (hero glowing shelf)
-    { id: "R2", side: -1, x: 1326, y: 472, w: 352, h: 56, seed: 61, layer: "wall" },
-    // Right lower
-    { id: "R3", side: -1, x: 1236, y: 678, w: 342, h: 58, seed: 73, layer: "wall" },
+    // Left upper — cool bioluminescent cyan & seafoam
+    { id: "L1", side: 1, x: 175, y: 318, w: 295, h: 48, seed: 11, layer: "wall", theme: [0, 3, 5, 0] },
+    // Left middle (hero glowing shelf) — warm glowing rose-coral & peach
+    { id: "L2", side: 1, x: 268, y: 512, w: 342, h: 56, seed: 23, layer: "wall", theme: [1, 2, 1, 0] },
+    // Left lower — electric violet & aqua
+    { id: "L3", side: 1, x: 355, y: 716, w: 330, h: 58, seed: 37, layer: "wall", theme: [4, 0, 1, 4] },
+    // Right upper — luminous seafoam & cerulean
+    { id: "R1", side: -1, x: 1418, y: 276, w: 290, h: 46, seed: 49, layer: "wall", theme: [5, 0, 3, 5] },
+    // Right middle (hero glowing shelf) — warm amber-peach & rose-magenta
+    { id: "R2", side: -1, x: 1326, y: 472, w: 352, h: 56, seed: 61, layer: "wall", theme: [2, 1, 4, 2] },
+    // Right lower — electric aqua & violet-rose
+    { id: "R3", side: -1, x: 1236, y: 678, w: 342, h: 58, seed: 73, layer: "wall", theme: [0, 4, 5, 1] },
     // Foreground subtle shelves
-    { id: "FL", side: 1, x: 52, y: 752, w: 265, h: 44, seed: 89, layer: "fg" },
-    { id: "FR", side: -1, x: 1542, y: 726, w: 265, h: 44, seed: 97, layer: "fg" },
+    { id: "FL", side: 1, x: 52, y: 752, w: 265, h: 44, seed: 89, layer: "fg", theme: [0, 5, 3, 0] },
+    { id: "FR", side: -1, x: 1542, y: 726, w: 265, h: 44, seed: 97, layer: "fg", theme: [1, 4, 2, 1] },
   ];
 
   // Build deterministic flora data for every coral shelf
   function buildShelfFlora(shelf) {
     const rng = mulberry32(shelf.seed * 7919);
+    const pickCol = () => shelf.theme[Math.floor(rng() * shelf.theme.length)];
     const items = [];
     const startX = shelf.side === 1 ? shelf.x - shelf.w * 0.14 : shelf.x - shelf.w * 0.86;
     const endX = shelf.side === 1 ? shelf.x + shelf.w * 0.86 : shelf.x + shelf.w * 0.14;
@@ -1270,7 +1277,7 @@
         ry: 9 + rng() * 11,
         tilt: (rng() - 0.5) * 0.18 + (shelf.side * -0.05),
         scallops: 6 + Math.floor(rng() * 5),
-        paletteIdx: Math.floor(rng() * 6),
+        paletteIdx: i === 0 ? shelf.theme[0] : pickCol(),
         phase: rng() * Math.PI * 2,
       });
     }
@@ -1283,9 +1290,9 @@
         kind: "staghorn",
         x: lerp(startX, endX, t),
         y: shelf.y - 2 + rng() * 8,
-        height: 46 + rng() * 54,
+        height: 44 + rng() * 46,
         angle: -Math.PI * 0.5 + (rng() - 0.5) * 0.36 + shelf.side * 0.12,
-        paletteIdx: Math.floor(rng() * 6),
+        paletteIdx: pickCol(),
         phase: rng() * Math.PI * 2,
         seed: Math.floor(rng() * 100000),
       });
@@ -1299,9 +1306,9 @@
         kind: "fan",
         x: lerp(startX, endX, t),
         y: shelf.y + 4,
-        height: 54 + rng() * 58,
+        height: 50 + rng() * 50,
         spread: 0.65 + rng() * 0.45,
-        paletteIdx: Math.floor(rng() * 6),
+        paletteIdx: pickCol(),
         phase: rng() * Math.PI * 2,
         seed: Math.floor(rng() * 100000),
       });
@@ -1327,7 +1334,7 @@
         x: baseX,
         y: shelf.y + 2,
         stalks,
-        paletteIdx: Math.floor(rng() * 6),
+        paletteIdx: pickCol(),
         phase: rng() * Math.PI * 2,
       });
     }
@@ -1342,7 +1349,7 @@
         y: shelf.y + 1 + rng() * 6,
         tentacles: 9 + Math.floor(rng() * 6),
         len: 20 + rng() * 22,
-        paletteIdx: Math.floor(rng() * 6),
+        paletteIdx: pickCol(),
         phase: rng() * Math.PI * 2,
       });
     }
@@ -1357,7 +1364,7 @@
         y: shelf.y + shelf.h * 0.62 + rng() * 14,
         len: 14 + rng() * 34,
         r: 4 + rng() * 5,
-        paletteIdx: Math.floor(rng() * 6),
+        paletteIdx: pickCol(),
         phase: rng() * Math.PI * 2,
       });
     }
@@ -1373,7 +1380,7 @@
           y: shelf.y + 6,
           height: shelf.layer === "fg" ? 130 + rng() * 90 : 95 + rng() * 75,
           phase: rng() * Math.PI * 2,
-          paletteIdx: i % 2 === 0 ? 0 : 5,
+          paletteIdx: i % 2 === 0 ? shelf.theme[0] : 5,
         });
       }
     }
@@ -1434,6 +1441,13 @@
       g.arc(nx, ny, 2.8, 0, Math.PI * 2);
       g.fill();
     } else {
+      // Subtle glowing polyp buds along branch midpoint
+      if (depth === 2) {
+        g.fillStyle = rgba(lerpRGB(col, [255, 255, 255], 0.45), 0.7);
+        g.beginPath();
+        g.arc((x + nx) * 0.5, (y + ny) * 0.5, 1.8, 0, Math.PI * 2);
+        g.fill();
+      }
       const spread = 0.42 + (depth === 3 ? 0.12 : 0.05);
       drawStaghornBranch(g, nx, ny, len * 0.72, a - spread, depth - 1, col, time, phase + 0.5, swayAmt * 1.25);
       drawStaghornBranch(g, nx, ny, len * 0.74, a + spread * 0.92, depth - 1, col, time, phase + 1.1, swayAmt * 1.25);
@@ -1525,6 +1539,34 @@
         else ctx.lineTo(kx, ky);
       }
       ctx.stroke();
+
+      // Delicate translucent kelp leaf blades along the stem
+      for (let s = 2; s < segs - 1; s += 2) {
+        const st = s / segs;
+        const sway =
+          Math.sin(time * 1.1 + item.phase + st * 3.1) * st * 22 +
+          pointer.x * st * 8;
+        const kx = item.x + sway;
+        const ky = item.y - st * item.height;
+        const side = s % 4 === 0 ? 1 : -1;
+        const leafLen = (shelf.layer === "fg" ? 26 : 19) * (1 - st * 0.35);
+        ctx.fillStyle = rgba(lerpRGB([16, 86, 98], col, 0.42), 0.48);
+        ctx.beginPath();
+        ctx.moveTo(kx, ky);
+        ctx.quadraticCurveTo(
+          kx + side * leafLen * 0.65,
+          ky - leafLen * 0.4,
+          kx + side * leafLen,
+          ky - leafLen * 0.05
+        );
+        ctx.quadraticCurveTo(
+          kx + side * leafLen * 0.55,
+          ky + leafLen * 0.25,
+          kx,
+          ky
+        );
+        ctx.fill();
+      }
     }
 
     // 3. Draw back coral flora (sea fans, staghorns)
@@ -2111,20 +2153,20 @@
       ctx.fill();
     }
 
-    // Drifting caustic ribbons flickering subtly across the upper midground
-    ctx.lineWidth = 2;
+    // Drifting caustic ribbons flickering subtly across the water corridor
+    ctx.lineWidth = 2.2;
     for (let i = 0; i < 6; i++) {
-      const yBase = 110 + i * 74;
-      const alpha = (0.052 - i * 0.006) * (0.7 + 0.3 * Math.sin(time * 0.9 + i));
+      const yBase = 110 + i * 76;
+      const alpha = (0.058 - i * 0.0065) * (0.7 + 0.3 * Math.sin(time * 0.9 + i));
       if (alpha <= 0.005) continue;
       ctx.strokeStyle = rgba(activeMood.causticColor, alpha);
       ctx.beginPath();
-      for (let x = 180; x <= 1420; x += 28) {
+      for (let x = -80; x <= WORLD_W + 80; x += 30) {
         const y =
           yBase +
           Math.sin(x * 0.018 + time * 1.15 + i * 1.6) * 14 +
           Math.sin(x * 0.037 - time * 0.7 + i) * 7;
-        if (x === 180) ctx.moveTo(x, y);
+        if (x === -80) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
       ctx.stroke();
@@ -2219,6 +2261,15 @@
     renderFish(0, simTime, pointer.x * 0.32, pointer.y * 0.25, 0.52);
 
     // 5. Midground sanctuary arch, broken lintel, carved columns & steps
+    // Soft mysterious abyssal mist glowing gently from inside the sunken archway
+    drawGlow(
+      ctx,
+      800 + pointer.x * 0.34,
+      515 + pointer.y * 0.25,
+      195,
+      activeMood.runePrimary,
+      (0.16 + 0.06 * Math.sin(simTime * 0.9)) * activeMood.glowBoost
+    );
     ctx.drawImage(
       midSanctuaryCanvas,
       -BLEED_X + pointer.x * 0.36,
@@ -2228,6 +2279,9 @@
 
     // Warm abyssal blue haze separating midground ruins from foreground walls
     renderDepthFog(0.14, activeMood.fogMid);
+
+    // Animated water surface caustics drifting across the deep corridor behind closer walls
+    renderSurfaceCaustics(simTime);
 
     // 6. Ethereal translucent jellyfish pulsing through the central chasm
     renderJellyfish(simTime, pointer.x * 0.52, pointer.y * 0.42);
@@ -2250,8 +2304,10 @@
     // 9. Closer school of glowing reef fish weaving across the shelves
     renderFish(1, simTime, pointer.x * 0.78, pointer.y * 0.55, 0.88);
 
-    // 10. Animated water surface caustics flickering overhead
-    renderSurfaceCaustics(simTime);
+    // 10. Subtle bioluminescent cursor wake shimmering in the water
+    if (pointer.active) {
+      drawGlow(ctx, pointer.wx, pointer.wy, 120, activeMood.runePrimary, 0.14 * activeMood.glowBoost);
+    }
 
     // 11. Foreground dark reef frame + rim-lit coral ledges
     ctx.drawImage(
