@@ -4242,6 +4242,417 @@
     playPulseChime(wx / WORLD_W);
   });
 
+  // =========================================================================
+  // BLUEPRINT-TO-WALL PROJECTION SYSTEM (Volumetric Beams & Giant Wall Murals)
+  // =========================================================================
+
+  const btnProjToggle = document.getElementById("btn-proj-toggle");
+  const projPatternBtns = Array.from(document.querySelectorAll(".bp-pat"));
+  const projPowerSlider = document.getElementById("proj-power");
+  const projPowerVal = document.getElementById("proj-power-val");
+  const projPatternOrder = ["live", "astrolabe", "lattice", "topo"];
+
+  const projection = {
+    enabled: true,
+    pattern: "live", // "live" | "astrolabe" | "lattice" | "topo"
+    power: 0.75,
+    // Three giant ancient wall surfaces targeted by the pantograph projection hubs
+    targets: {
+      left: { x: 185, y: 392, w: 300, h: 300, skewY: -0.09, scaleBase: 0.92 },
+      right: { x: 1412, y: 368, w: 300, h: 300, skewY: 0.09, scaleBase: 0.92 },
+      arch: { x: 800, y: 468, w: 280, h: 280, skewY: 0, scaleBase: 0.88 },
+    },
+  };
+
+  function setProjectionPattern(pat) {
+    if (!projPatternOrder.includes(pat)) return;
+    projection.pattern = pat;
+    for (const btn of projPatternBtns) {
+      btn.classList.toggle("is-active", btn.dataset.pattern === pat);
+    }
+    spawnPulse(panto.nodes.center.x, panto.nodes.center.y, 0.65);
+    playPulseChime(0.5);
+  }
+
+  function toggleProjection() {
+    projection.enabled = !projection.enabled;
+    btnProjToggle?.classList.toggle("is-on", projection.enabled);
+    btnProjToggle?.setAttribute("aria-pressed", String(projection.enabled));
+  }
+
+  btnProjToggle?.addEventListener("click", toggleProjection);
+  for (const btn of projPatternBtns) {
+    btn.addEventListener("click", () => setProjectionPattern(btn.dataset.pattern));
+  }
+  projPowerSlider?.addEventListener("input", () => {
+    projection.power = parseFloat(projPowerSlider.value);
+    if (projPowerVal) projPowerVal.textContent = `${Math.round(projection.power * 100)}%`;
+  });
+
+  // Shared geometric pattern renderer projected at large scale onto ancient walls
+  function drawProjectedPattern(g, pattern, size, time, colA, colB, intensity) {
+    const r = size * 0.44;
+    const scanSweep = ((time * 0.42) % 1) * 2 - 1; // -1..1
+
+    g.save();
+    g.globalCompositeOperation = "lighter";
+    g.lineCap = "round";
+    g.lineJoin = "round";
+
+    // Soft circular projection field edge halo
+    const fieldGrad = g.createRadialGradient(0, 0, r * 0.12, 0, 0, r * 1.15);
+    fieldGrad.addColorStop(0, rgba(colA, intensity * 0.18));
+    fieldGrad.addColorStop(0.65, rgba(colA, intensity * 0.08));
+    fieldGrad.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = fieldGrad;
+    g.beginPath();
+    g.arc(0, 0, r * 1.15, 0, Math.PI * 2);
+    g.fill();
+
+    // Subtle registration frame & corner ticks common to all blueprint transfers
+    g.strokeStyle = rgba(colA, intensity * 0.45);
+    g.lineWidth = 1.6;
+    const f = r * 0.96;
+    const t = r * 0.18;
+    g.beginPath();
+    g.moveTo(-f, -f + t); g.lineTo(-f, -f); g.lineTo(-f + t, -f);
+    g.moveTo(f - t, -f); g.lineTo(f, -f); g.lineTo(f, -f + t);
+    g.moveTo(-f, f - t); g.lineTo(-f, f); g.lineTo(-f + t, f);
+    g.moveTo(f - t, f); g.lineTo(f, f); g.lineTo(f, f - t);
+    g.stroke();
+
+    if (pattern === "live") {
+      // Live transfer of the miniature blueprint geometry directly onto giant stone walls!
+      const s = size / 280;
+      g.save();
+      g.scale(s, s);
+
+      // Outer blueprint schematic circle & crosshairs
+      g.strokeStyle = rgba(colA, intensity * 0.56);
+      g.lineWidth = 1.8;
+      g.setLineDash([8, 6]);
+      g.beginPath();
+      g.arc(0, 0, 108, 0, Math.PI * 2);
+      g.stroke();
+      g.setLineDash([]);
+
+      g.strokeStyle = rgba(colA, intensity * 0.34);
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.moveTo(-124, 0); g.lineTo(124, 0);
+      g.moveTo(0, -124); g.lineTo(0, 124);
+      g.stroke();
+
+      // Normalized live pantograph node offsets mirrored from the real mechanism!
+      const cOffX = clamp((panto.nodes.center.x - 800) * 0.18, -42, 42);
+      const cOffY = clamp((panto.nodes.center.y - 442) * 0.18, -36, 36);
+      const lOffX = -78 + (panto.nodes.left.x - 582) * 0.16;
+      const lOffY = (panto.nodes.left.y - 448) * 0.16;
+      const rOffX = 78 + (panto.nodes.right.x - 1018) * 0.16;
+      const rOffY = (panto.nodes.right.y - 432) * 0.16;
+
+      // Miniature arch silhouette inside projection
+      g.strokeStyle = rgba(colA, intensity * 0.5);
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(0, -10, 48, Math.PI, 0, false);
+      g.lineTo(48, 72);
+      g.moveTo(-48, -10);
+      g.lineTo(-48, 72);
+      g.stroke();
+
+      // Projected scaled pantograph linkage diamonds
+      g.strokeStyle = rgba(lerpRGB(colA, [255, 255, 255], 0.38), intensity * 0.85);
+      g.lineWidth = 2.2;
+      g.beginPath();
+      // Left arm to L-hub & diamond to center
+      g.moveTo(-104, -56); g.lineTo(-86, -10); g.lineTo(lOffX, lOffY);
+      g.moveTo(104, -56); g.lineTo(86, -10); g.lineTo(rOffX, rOffY);
+      // Diamond between L-hub, Center, R-hub
+      g.moveTo(lOffX, lOffY);
+      g.lineTo((lOffX + cOffX) * 0.5, (lOffY + cOffY) * 0.5 - 24);
+      g.lineTo(cOffX, cOffY);
+      g.lineTo((lOffX + cOffX) * 0.5, (lOffY + cOffY) * 0.5 + 24);
+      g.closePath();
+
+      g.moveTo(cOffX, cOffY);
+      g.lineTo((cOffX + rOffX) * 0.5, (cOffY + rOffY) * 0.5 - 24);
+      g.lineTo(rOffX, rOffY);
+      g.lineTo((cOffX + rOffX) * 0.5, (cOffY + rOffY) * 0.5 + 24);
+      g.closePath();
+      // Top strut to center
+      g.moveTo(0, -96);
+      g.lineTo(cOffX * 0.5 - 16, (-96 + cOffY) * 0.5);
+      g.lineTo(cOffX, cOffY);
+      g.lineTo(cOffX * 0.5 + 16, (-96 + cOffY) * 0.5);
+      g.closePath();
+      g.stroke();
+
+      // Connection point circles projected cleanly onto stone
+      const pts = [
+        { x: -104, y: -56, rad: 4.5, col: colB },
+        { x: 104, y: -56, rad: 4.5, col: colB },
+        { x: 0, y: -96, rad: 4.5, col: colB },
+        { x: lOffX, y: lOffY, rad: 6, col: colA },
+        { x: rOffX, y: rOffY, rad: 6, col: colA },
+        { x: cOffX, y: cOffY, rad: 8.5, col: colB },
+      ];
+      for (const pt of pts) {
+        g.fillStyle = rgba(lerpRGB(pt.col, [255, 255, 255], 0.5), intensity * 0.92);
+        g.beginPath();
+        g.arc(pt.x, pt.y, pt.rad, 0, Math.PI * 2);
+        g.fill();
+      }
+
+      // Live rotating master reticle
+      g.strokeStyle = rgba(colB, intensity * 0.8);
+      g.lineWidth = 1.6;
+      g.beginPath();
+      g.arc(cOffX, cOffY, 16 + Math.sin(time * 2.4) * 2.5, 0, Math.PI * 2);
+      g.stroke();
+      g.restore();
+    } else if (pattern === "astrolabe") {
+      // Rotating ancient concentric navigation astrolabe
+      g.strokeStyle = rgba(colA, intensity * 0.72);
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(0, 0, r * 0.88, 0, Math.PI * 2);
+      g.moveTo(r * 0.62, 0);
+      g.arc(0, 0, r * 0.62, 0, Math.PI * 2);
+      g.moveTo(r * 0.34, 0);
+      g.arc(0, 0, r * 0.34, 0, Math.PI * 2);
+      g.stroke();
+
+      // Rotating degree ticks
+      g.save();
+      g.rotate(time * 0.16);
+      for (let i = 0; i < 24; i++) {
+        const a = (Math.PI * 2 * i) / 24;
+        const inner = i % 3 === 0 ? r * 0.74 : r * 0.82;
+        g.strokeStyle = rgba(i % 6 === 0 ? colB : colA, intensity * (i % 3 === 0 ? 0.85 : 0.45));
+        g.lineWidth = i % 6 === 0 ? 2.4 : 1.3;
+        g.beginPath();
+        g.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+        g.lineTo(Math.cos(a) * r * 0.88, Math.sin(a) * r * 0.88);
+        g.stroke();
+      }
+      g.restore();
+
+      // Counter-rotating inner orbital triangles & glowing planet dots
+      g.save();
+      g.rotate(-time * 0.24);
+      g.strokeStyle = rgba(colB, intensity * 0.65);
+      g.lineWidth = 1.8;
+      g.beginPath();
+      for (let k = 0; k < 3; k++) {
+        const a = (Math.PI * 2 * k) / 3;
+        const px = Math.cos(a) * r * 0.62;
+        const py = Math.sin(a) * r * 0.62;
+        if (k === 0) g.moveTo(px, py);
+        else g.lineTo(px, py);
+      }
+      g.closePath();
+      g.stroke();
+      for (let k = 0; k < 3; k++) {
+        const a = (Math.PI * 2 * k) / 3;
+        g.fillStyle = rgba(lerpRGB(colB, [255, 255, 255], 0.5), intensity * 0.95);
+        g.beginPath();
+        g.arc(Math.cos(a) * r * 0.62, Math.sin(a) * r * 0.62, 4.5, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.restore();
+    } else if (pattern === "lattice") {
+      // Sacred hexagonal geometric lattice with glowing vertex nodes
+      const hexR = r * 0.34;
+      const centers = [[0, 0]];
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI * 2 * i) / 6;
+        centers.push([Math.cos(a) * hexR * 1.72, Math.sin(a) * hexR * 1.72]);
+      }
+      g.strokeStyle = rgba(colA, intensity * 0.62);
+      g.lineWidth = 1.8;
+      for (const [cx, cy] of centers) {
+        g.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = (Math.PI * 2 * k) / 6 + time * 0.08;
+          const px = cx + Math.cos(a) * hexR;
+          const py = cy + Math.sin(a) * hexR;
+          if (k === 0) g.moveTo(px, py);
+          else g.lineTo(px, py);
+        }
+        g.closePath();
+        g.stroke();
+        g.fillStyle = rgba(colB, intensity * (0.55 + 0.35 * Math.sin(time * 2 + cx * 0.04)));
+        g.beginPath();
+        g.arc(cx, cy, 4, 0, Math.PI * 2);
+        g.fill();
+      }
+    } else if (pattern === "topo") {
+      // Concentric undulating sonar bathymetry contours
+      for (let ring = 1; ring <= 5; ring++) {
+        const baseR = (r * 0.94 * ring) / 5;
+        g.strokeStyle = rgba(ring % 2 === 0 ? colB : colA, intensity * (0.76 - ring * 0.08));
+        g.lineWidth = ring % 2 === 0 ? 2.1 : 1.5;
+        g.beginPath();
+        const segs = 36;
+        for (let s = 0; s <= segs; s++) {
+          const a = (Math.PI * 2 * s) / segs;
+          const wob = 1 + 0.14 * Math.sin(a * 3 + time * 0.9 + ring) + 0.08 * Math.cos(a * 5 - time * 0.6);
+          const px = Math.cos(a) * baseR * wob;
+          const py = Math.sin(a) * baseR * wob;
+          if (s === 0) g.moveTo(px, py);
+          else g.lineTo(px, py);
+        }
+        g.closePath();
+        g.stroke();
+      }
+      g.fillStyle = rgba(colB, intensity * 0.9);
+      g.beginPath();
+      g.arc(0, 0, 5, 0, Math.PI * 2);
+      g.fill();
+    }
+
+    // Subtle traveling optical scan bar sweeping across the projected wall mural
+    const scanY = scanSweep * r * 0.95;
+    g.strokeStyle = rgba(lerpRGB(colA, [255, 255, 255], 0.6), intensity * 0.42);
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.moveTo(-r * 0.9, scanY);
+    g.lineTo(r * 0.9, scanY);
+    g.stroke();
+
+    g.restore();
+  }
+
+  // Pass 1: Giant projected murals mapped cleanly onto the wet carved masonry walls
+  function renderWallProjections(time, px, py) {
+    if (!projection.enabled || !panto.visible) return;
+    const colA = activeMood.runePrimary;
+    const colB = activeMood.runeSecondary;
+    const ratioScale = lerp(0.76, 1.24, clamp((panto.ratio - 0.4) / 1.0, 0, 1));
+    const flicker = 0.9 + 0.1 * Math.sin(time * 4.3);
+    const baseIntensity = projection.power * flicker * activeMood.glowBoost;
+
+    // 1. Left giant ancient wall projection (follows L-HUB gently + skewed onto cliff!)
+    {
+      const t = projection.targets.left;
+      const shiftY = (panto.nodes.left.y - 448) * 0.28;
+      const mx = t.x + px * 0.58;
+      const my = t.y + shiftY + py * 0.42;
+      ctx.save();
+      ctx.translate(mx, my);
+      ctx.transform(0.84, t.skewY, 0, 1, 0, 0);
+      drawProjectedPattern(ctx, projection.pattern, t.w * t.scaleBase * ratioScale, time, colA, colB, baseIntensity * 0.72);
+      ctx.restore();
+    }
+
+    // 2. Right giant ancient wall projection (follows R-HUB gently + mirrored skew!)
+    {
+      const t = projection.targets.right;
+      const shiftY = (panto.nodes.right.y - 432) * 0.28;
+      const mx = t.x + px * 0.58;
+      const my = t.y + shiftY + py * 0.42;
+      ctx.save();
+      ctx.translate(mx, my);
+      ctx.transform(0.84, t.skewY, 0, 1, 0, 0);
+      drawProjectedPattern(ctx, projection.pattern, t.w * t.scaleBase * ratioScale, time + 0.8, colA, colB, baseIntensity * 0.72);
+      ctx.restore();
+    }
+
+    // 3. Central sanctuary archway holographic projection (scaled directly by MASTER hub!)
+    {
+      const t = projection.targets.arch;
+      const shiftX = (panto.nodes.center.x - 800) * 0.22;
+      const shiftY = (panto.nodes.center.y - 442) * 0.2;
+      const mx = t.x + shiftX + px * 0.36;
+      const my = t.y + shiftY + py * 0.28;
+      ctx.save();
+      ctx.translate(mx, my);
+      drawProjectedPattern(ctx, projection.pattern, t.w * t.scaleBase * ratioScale, time * 0.85, colB, colA, baseIntensity * 0.48);
+      ctx.restore();
+    }
+  }
+
+  // Pass 2: Volumetric optical projection beams pouring from pantograph hubs to giant walls
+  function renderProjectionBeams(time, px, py) {
+    if (!projection.enabled || !panto.visible) return;
+    const ox = px * 0.64;
+    const oy = py * 0.48;
+    const colA = activeMood.runePrimary;
+    const colB = activeMood.runeSecondary;
+    const power = projection.power * activeMood.glowBoost;
+
+    const beamPairs = [
+      {
+        sx: panto.nodes.left.x + ox,
+        sy: panto.nodes.left.y + oy,
+        tx: projection.targets.left.x + px * 0.58,
+        ty: projection.targets.left.y + (panto.nodes.left.y - 448) * 0.28 + py * 0.42,
+        spread: 112 * lerp(0.76, 1.24, clamp((panto.ratio - 0.4) / 1.0, 0, 1)),
+        col: colA,
+      },
+      {
+        sx: panto.nodes.right.x + ox,
+        sy: panto.nodes.right.y + oy,
+        tx: projection.targets.right.x + px * 0.58,
+        ty: projection.targets.right.y + (panto.nodes.right.y - 432) * 0.28 + py * 0.42,
+        spread: 112 * lerp(0.76, 1.24, clamp((panto.ratio - 0.4) / 1.0, 0, 1)),
+        col: colA,
+      },
+      {
+        sx: panto.nodes.center.x + ox,
+        sy: panto.nodes.center.y + oy,
+        tx: projection.targets.arch.x + (panto.nodes.center.x - 800) * 0.22 + px * 0.36,
+        ty: projection.targets.arch.y + (panto.nodes.center.y - 442) * 0.2 + py * 0.28,
+        spread: 98 * lerp(0.76, 1.24, clamp((panto.ratio - 0.4) / 1.0, 0, 1)),
+        col: colB,
+      },
+    ];
+
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (let i = 0; i < beamPairs.length; i++) {
+      const b = beamPairs[i];
+      const dx = b.tx - b.sx;
+      const dy = b.ty - b.sy;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const beamAlpha = clamp(power * (i === 2 ? 0.14 : 0.22), 0.04, 0.36);
+
+      const grad = ctx.createLinearGradient(b.sx, b.sy, b.tx, b.ty);
+      grad.addColorStop(0, rgba(lerpRGB(b.col, [255, 255, 255], 0.55), beamAlpha * 1.45));
+      grad.addColorStop(0.55, rgba(b.col, beamAlpha * 0.65));
+      grad.addColorStop(1, rgba(b.col, beamAlpha * 0.22));
+
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(b.sx + nx * 6, b.sy + ny * 6);
+      ctx.lineTo(b.tx + nx * b.spread, b.ty + ny * b.spread);
+      ctx.lineTo(b.tx - nx * b.spread, b.ty - ny * b.spread);
+      ctx.lineTo(b.sx - nx * 6, b.sy - ny * 6);
+      ctx.closePath();
+      ctx.fill();
+
+      // Thin crisp optical guide filaments drifting inside the cone
+      ctx.strokeStyle = rgba(b.col, beamAlpha * 0.85);
+      ctx.lineWidth = 1.2;
+      for (const frac of [-0.65, 0, 0.65]) {
+        ctx.beginPath();
+        ctx.moveTo(b.sx, b.sy);
+        ctx.lineTo(b.tx + nx * b.spread * frac, b.ty + ny * b.spread * frac);
+        ctx.stroke();
+      }
+
+      // Travelling light packet zipping from pantograph lens to giant wall mural
+      const pktT = (time * 0.65 + i * 0.33) % 1;
+      const px0 = lerp(b.sx, b.tx, pktT);
+      const py0 = lerp(b.sy, b.ty, pktT);
+      drawGlow(ctx, px0, py0, 26, b.col, beamAlpha * 1.6);
+    }
+    ctx.restore();
+  }
+
   let paused = false;
   let simTime = 0;
   let lastTs = performance.now();
@@ -4355,6 +4766,9 @@
     );
     renderRunes("wall", simTime, pointer.x * 0.58, pointer.y * 0.42);
 
+    // 7b. Giant blueprint projections cast directly onto the wet ancient stone walls
+    renderWallProjections(simTime, pointer.x, pointer.y);
+
     // 8. Main cascading glowing coral shelves
     for (const shelf of shelves) {
       if (shelf.layer === "wall") {
@@ -4367,6 +4781,9 @@
 
     // 8c. Interactive submerged pantograph network (arms, scissor bridges & tracking hubs)
     renderPantograph(simTime, pointer.x, pointer.y);
+
+    // 8d. Volumetric optical projection beams linking pantograph hubs to giant wall murals
+    renderProjectionBeams(simTime, pointer.x, pointer.y);
 
     // 9. Closer school of glowing reef fish weaving across the shelves
     renderFish(1, simTime, pointer.x * 0.78, pointer.y * 0.55, 0.88);
@@ -4724,6 +5141,11 @@
       togglePantoVisibility();
     } else if (k === "b" || code === "KeyB") {
       toggleBlueprint();
+    } else if (k === "j" || code === "KeyJ") {
+      toggleProjection();
+    } else if (k === "q" || code === "KeyQ") {
+      const next = projPatternOrder[(projPatternOrder.indexOf(projection.pattern) + 1) % projPatternOrder.length];
+      setProjectionPattern(next);
     }
   });
 

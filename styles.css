@@ -413,6 +413,61 @@ body.hud-hidden .hud-restore:hover {
   color: rgba(146, 218, 246, 0.72);
 }
 
+.bp-proj-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(108, 212, 245, 0.14);
+}
+
+.bp-proj-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#btn-proj-toggle {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  font-size: 10px;
+}
+
+.bp-patterns {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px;
+  flex: 1;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(2, 12, 24, 0.52);
+}
+
+.bp-pat {
+  padding: 3px 2px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 500;
+  color: rgba(186, 224, 246, 0.74);
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.bp-pat:hover {
+  color: var(--ink);
+  background: rgba(90, 190, 230, 0.14);
+}
+
+.bp-pat.is-active {
+  color: #031522;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow);
+}
+
+.bp-slider {
+  font-size: 10px;
+}
+
 /* Interactive Pantograph Network Control Panel */
 .panto-panel {
   position: absolute;

@@ -196,6 +196,24 @@
             <span>SCALE 1:7.2</span>
             <span id="bp-links">LINKS 19 · NODES 3</span>
           </div>
+          <div class="bp-proj-controls" aria-label="Wall projection controls">
+            <div class="bp-proj-row">
+              <button type="button" class="panto-chip is-on" id="btn-proj-toggle" aria-pressed="true" title="Toggle wall projection (J)">Project</button>
+              <div class="bp-patterns" role="group" aria-label="Projected pattern">
+                <button type="button" class="bp-pat is-active" data-pattern="live" title="Project live miniature blueprint (Q)">Live</button>
+                <button type="button" class="bp-pat" data-pattern="astrolabe">Astro</button>
+                <button type="button" class="bp-pat" data-pattern="lattice">Grid</button>
+                <button type="button" class="bp-pat" data-pattern="topo">Topo</button>
+              </div>
+            </div>
+            <label class="panto-slider-row bp-slider">
+              <span class="panto-label-row">
+                <span>Beam Power</span>
+                <output id="proj-power-val">75%</output>
+              </span>
+              <input type="range" id="proj-power" min="0.2" max="1" step="0.05" value="0.75" />
+            </label>
+          </div>
         </div>
       </aside>
     </main>
