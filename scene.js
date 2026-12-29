@@ -266,6 +266,10 @@
         paletteIdx: Math.floor(Math.random() * 6),
       });
     }
+    // Notify sound-sensitive underwater sentries patrolling the central walkway
+    if (typeof notifySentriesOfSound === "function") {
+      notifySentriesOfSound(wx, wy, 280 + strength * 220, strength);
+    }
   }
 
   function pulseEnergyAt(wx, wy) {
@@ -2898,6 +2902,257 @@
     { id: 3, x: 1002, y: 616, r: 21, found: false, pulse: 0, phase: 4.5, paletteIdx: 5, glowRgb: [52, 245, 162], rimRgb: [162, 255, 214], name: "GREEN" },
   ];
 
+  // =========================================================================
+  // SOUND-SENSITIVE UNDERWATER SENTRIES (Central Walkway Patrol)
+  // =========================================================================
+
+  const sentries = [
+    {
+      id: 0,
+      x: 635,
+      y: 652,
+      vx: 44,
+      patrolMinX: 525,
+      patrolMaxX: 825,
+      baseY: 652,
+      speed: 44,
+      facing: 1,
+      state: "patrol", // "patrol" | "curious" | "alert"
+      alertLevel: 0,
+      stateTimer: 0,
+      investigateX: 635,
+      investigateY: 652,
+      phase: 0.4,
+      eyeAngle: 0,
+    },
+    {
+      id: 1,
+      x: 965,
+      y: 642,
+      vx: -40,
+      patrolMinX: 775,
+      patrolMaxX: 1085,
+      baseY: 642,
+      speed: 40,
+      facing: -1,
+      state: "patrol",
+      alertLevel: 0,
+      stateTimer: 0,
+      investigateX: 965,
+      investigateY: 642,
+      phase: 2.8,
+      eyeAngle: Math.PI,
+    },
+  ];
+
+  function notifySentriesOfSound(wx, wy, radius = 420, strength = 1.0) {
+    for (const s of sentries) {
+      const dist = Math.hypot(wx - s.x, wy - s.y);
+      if (dist <= radius) {
+        const loudness = clamp((1 - dist / radius) * strength, 0, 1.4);
+        s.investigateX = clamp(wx, 480, 1120);
+        s.investigateY = clamp(wy, 540, 715);
+        s.alertLevel = clamp(s.alertLevel + loudness * 0.85, 0, 1);
+        if (s.alertLevel >= 0.62 || (loudness > 0.72 && dist < 240)) {
+          s.state = "alert";
+          s.stateTimer = 4.2;
+        } else {
+          s.state = "curious";
+          s.stateTimer = 3.6;
+        }
+      }
+    }
+  }
+
+  function updateSentries(dt, time) {
+    const pSpd = Math.hypot(player.vx, player.vy);
+    for (const s of sentries) {
+      // Passive listening: detect fast swimming or dashing diver nearby
+      const pDist = Math.hypot(player.x - s.x, player.y - s.y);
+      if (player.dashTimer > 0 && pDist < 310) {
+        notifySentriesOfSound(player.x, player.y, 340, 0.9);
+      } else if (pSpd > 195 && pDist < 210) {
+        s.investigateX = clamp(player.x, 480, 1120);
+        s.investigateY = clamp(player.y, 540, 715);
+        s.alertLevel = clamp(s.alertLevel + dt * 0.45, 0, 1);
+        if (s.state === "patrol") {
+          s.state = "curious";
+          s.stateTimer = 2.6;
+        }
+      }
+
+      if (s.state === "curious" || s.state === "alert") {
+        s.stateTimer -= dt;
+        const dx = s.investigateX - s.x;
+        const dy = s.investigateY - s.y;
+        const moveSpd = s.state === "alert" ? 88 : 66;
+        if (Math.abs(dx) > 12) {
+          s.vx = lerp(s.vx, Math.sign(dx) * moveSpd, 1 - Math.exp(-dt * 4.5));
+          s.facing = Math.sign(dx);
+        } else {
+          s.vx *= Math.exp(-dt * 4.5);
+        }
+        s.y = lerp(s.y, clamp(s.investigateY - 8, 590, 695), 1 - Math.exp(-dt * 2.4));
+        const targetEye = Math.atan2(dy, dx);
+        s.eyeAngle = lerp(s.eyeAngle, targetEye, 1 - Math.exp(-dt * 6.0));
+
+        if (s.stateTimer <= 0) {
+          s.state = "patrol";
+        }
+      } else {
+        // Calm central walkway patrol
+        s.alertLevel = Math.max(0, s.alertLevel - dt * 0.28);
+        s.vx = lerp(s.vx, s.facing * s.speed, 1 - Math.exp(-dt * 3.0));
+        if (s.x >= s.patrolMaxX) {
+          s.x = s.patrolMaxX;
+          s.facing = -1;
+        } else if (s.x <= s.patrolMinX) {
+          s.x = s.patrolMinX;
+          s.facing = 1;
+        }
+        s.y = lerp(s.y, s.baseY + Math.sin(time * 1.45 + s.phase) * 9, 1 - Math.exp(-dt * 3.0));
+        s.eyeAngle = lerp(s.eyeAngle, s.facing >= 0 ? 0.18 : Math.PI - 0.18, 1 - Math.exp(-dt * 4.0));
+      }
+
+      s.x += s.vx * dt;
+      s.x = clamp(s.x, 470, 1130);
+    }
+  }
+
+  function renderSentries(time, px, py) {
+    ctx.save();
+    ctx.translate(px, py);
+
+    for (const s of sentries) {
+      const col =
+        s.state === "alert"
+          ? [255, 84, 138]     // alert crimson-magenta
+          : s.state === "curious"
+            ? [255, 198, 92]   // listening amber-gold
+            : [64, 214, 245];  // calm patrol cyan
+
+      const bobY = Math.sin(time * 2.2 + s.phase) * 2.5;
+      const sx = s.x;
+      const sy = s.y + bobY;
+
+      // 1. Expanding sound-listening ripple arcs around sentry
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const rippleSpeed = s.state === "alert" ? 1.9 : s.state === "curious" ? 1.25 : 0.7;
+      for (let rIdx = 0; rIdx < 2; rIdx++) {
+        const rp = (time * rippleSpeed + s.phase + rIdx * 0.5) % 1;
+        const rr = 22 + rp * (s.state === "alert" ? 56 : s.state === "curious" ? 42 : 28);
+        ctx.strokeStyle = rgba(col, (1 - rp) * (s.state === "alert" ? 0.45 : 0.24));
+        ctx.lineWidth = s.state === "alert" ? 2 : 1.3;
+        ctx.beginPath();
+        ctx.arc(sx, sy, rr, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 2. Soft ambient status glow + sweeping downward walkway scanner cone
+      drawGlow(ctx, sx, sy, s.state === "alert" ? 72 : 54, col, 0.32 * activeMood.glowBoost);
+
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const coneLen = s.state === "alert" ? 128 : 98;
+      const coneSpread = s.state === "alert" ? 56 : 42;
+      const coneAngle = s.eyeAngle + Math.sin(time * (s.state === "alert" ? 4.5 : 1.4) + s.phase) * 0.14;
+      const tx = sx + Math.cos(coneAngle) * coneLen;
+      const ty = sy + Math.sin(coneAngle) * coneLen;
+      const nx = -Math.sin(coneAngle);
+      const ny = Math.cos(coneAngle);
+
+      const beamGrad = ctx.createLinearGradient(sx, sy, tx, ty);
+      beamGrad.addColorStop(0, rgba(col, s.state === "alert" ? 0.28 : 0.16));
+      beamGrad.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(tx + nx * coneSpread, ty + ny * coneSpread);
+      ctx.lineTo(tx - nx * coneSpread, ty - ny * coneSpread);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // 3. Sculpted bronze-slate underwater sentry chassis
+      ctx.save();
+      ctx.translate(sx, sy);
+
+      // Gentle undulating side acoustic ear-fins
+      const finWave = Math.sin(time * 4.2 + s.phase) * 0.18;
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.translate(side * 16, -2);
+        ctx.rotate(side * (0.28 + finWave));
+        ctx.strokeStyle = rgba(col, 0.72);
+        ctx.fillStyle = "rgba(18, 42, 66, 0.85)";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(0, -6);
+        ctx.quadraticCurveTo(side * 14, -4, side * 12, 8);
+        ctx.quadraticCurveTo(side * 4, 10, 0, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Main dome carapace
+      const bodyGrad = ctx.createRadialGradient(-5, -7, 2, 0, 0, 20);
+      bodyGrad.addColorStop(0, "rgb(62, 92, 118)");
+      bodyGrad.addColorStop(0.65, "rgb(26, 48, 72)");
+      bodyGrad.addColorStop(1, "rgb(10, 22, 38)");
+      ctx.fillStyle = bodyGrad;
+      ctx.strokeStyle = rgba(lerpRGB([160, 198, 220], col, 0.45), 0.75);
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, 16, Math.PI, 0, false);
+      ctx.lineTo(14, 10);
+      ctx.quadraticCurveTo(0, 15, -14, 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Top acoustic listening antenna mast
+      ctx.strokeStyle = rgba(col, 0.78);
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(0, -16);
+      ctx.lineTo(0, -24);
+      ctx.stroke();
+      ctx.fillStyle = rgba(lerpRGB(col, [255, 255, 255], 0.5), 0.95);
+      ctx.beginPath();
+      ctx.arc(0, -25, s.state === "alert" ? 3.5 : 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tracking glowing cyclops sensor eye
+      const ex = Math.cos(s.eyeAngle) * 5.2;
+      const ey = Math.sin(s.eyeAngle) * 3.0 + 1;
+      ctx.fillStyle = "rgba(4, 12, 24, 0.9)";
+      ctx.beginPath();
+      ctx.arc(0, 1, 7.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = rgba(lerpRGB(col, [255, 255, 255], 0.45), 0.96);
+      ctx.beginPath();
+      ctx.arc(ex, ey, s.state === "alert" ? 4.4 : 3.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Alert/curious tiny overhead glyph
+      if (s.state !== "patrol") {
+        ctx.font = "700 12px 'Segoe UI', system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillStyle = rgba(col, 0.95);
+        ctx.fillText(s.state === "alert" ? "!" : "?", 0, -32);
+      }
+
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
   // Interactive coral structures along the reef that bloom & glow when the player approaches
   const reactiveCorals = [
     { x: 486, y: 506, size: 32, kind: "lotus", activation: 0, phase: 0.4, sparkTimer: 0, rgb: [58, 134, 255], rimRgb: [130, 210, 255] },     // Blue
@@ -5169,6 +5424,7 @@
       simTime += motionDt;
       updatePlayer(motionDt, simTime);
       updateReactiveCorals(motionDt, simTime);
+      updateSentries(motionDt, simTime);
       updatePantograph(motionDt, simTime);
       updateFish(motionDt, simTime);
       updateAtmosphere(motionDt, simTime);
@@ -5286,6 +5542,9 @@
 
     // 8b2. Interactive coral structures that bloom & glow when the player approaches
     renderReactiveCorals(simTime, pointer.x * 0.64, pointer.y * 0.48);
+
+    // 8b3. Sound-sensitive underwater sentries patrolling the central walkway
+    renderSentries(simTime, pointer.x * 0.64, pointer.y * 0.48);
 
     // 8c. Interactive submerged pantograph network (arms, scissor bridges & tracking hubs)
     renderPantograph(simTime, pointer.x, pointer.y);
