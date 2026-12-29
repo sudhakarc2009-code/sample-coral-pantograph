@@ -3011,6 +3011,96 @@
     };
   }
 
+  // =========================================================================
+  // DETECTION SYSTEM (Player Activity & Mechanical Disturbances)
+  // =========================================================================
+
+  const detectionEvents = [];
+  let lastMechEmit = 0;
+
+  function emitDetection(kind, label, x, y, radius = 380, strength = 0.8, throttleMs = 0) {
+    const now = performance.now();
+    if (throttleMs > 0 && now - lastMechEmit < throttleMs) return;
+    if (throttleMs > 0) lastMechEmit = now;
+
+    detectionEvents.push({
+      kind,       // "PLAYER" | "MECH"
+      label,      // e.g. "DASH", "SONAR PULSE", "HUB DRAG", "RATIO SHIFT"
+      x,
+      y,
+      radius,
+      strength,
+      age: 0,
+      maxAge: 2.6,
+    });
+    if (detectionEvents.length > 10) detectionEvents.shift();
+
+    // Forward disturbance straight to the sound-sensitive underwater sentries
+    notifySentriesOfSound(x, y, radius, strength);
+  }
+
+  function updateDetectionSystem(dt) {
+    for (let i = detectionEvents.length - 1; i >= 0; i--) {
+      detectionEvents[i].age += dt;
+      if (detectionEvents[i].age >= detectionEvents[i].maxAge) {
+        detectionEvents.splice(i, 1);
+      }
+    }
+  }
+
+  function renderDetectionSystem(time, px, py) {
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.globalCompositeOperation = "lighter";
+
+    // 1. Acoustic disturbance pings with tiny type badges
+    for (const ev of detectionEvents) {
+      const k = 1 - ev.age / ev.maxAge;
+      const col = ev.kind === "MECH" ? [255, 198, 92] : [64, 232, 255];
+      const ringR = 14 + (ev.age / ev.maxAge) * Math.min(ev.radius * 0.24, 96);
+
+      ctx.strokeStyle = rgba(col, k * 0.65);
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash(ev.kind === "MECH" ? [6, 5] : [10, 6]);
+      ctx.beginPath();
+      ctx.arc(ev.x, ev.y, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Tiny crosshair center marker + label
+      ctx.fillStyle = rgba(col, k * 0.9);
+      ctx.beginPath();
+      ctx.arc(ev.x, ev.y, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.font = "600 9.5px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = rgba(lerpRGB(col, [255, 255, 255], 0.4), k * 0.92);
+      ctx.fillText(ev.label, ev.x, ev.y - ringR * 0.35 - 10);
+    }
+
+    // 2. Dashed lock-on tracking vectors from active sentries to their target
+    for (const s of sentries) {
+      if (s.state === "patrol") continue;
+      const col = s.state === "alert" ? [255, 84, 138] : [255, 198, 92];
+      ctx.strokeStyle = rgba(col, s.state === "alert" ? 0.52 : 0.34);
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([5, 6]);
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(s.investigateX, s.investigateY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.strokeStyle = rgba(col, 0.72);
+      ctx.beginPath();
+      ctx.arc(s.investigateX, s.investigateY, 8 + Math.sin(time * 6) * 2, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
   function notifySentriesOfSound(wx, wy, radius = 420, strength = 1.0) {
     for (const s of sentries) {
       const dist = Math.hypot(wx - s.x, wy - s.y);
@@ -3464,11 +3554,13 @@
         phase: Math.random() * Math.PI * 2,
       });
     }
+    emitDetection("PLAYER", "DASH WAKE", player.x, player.y, 400, 0.9);
   }
 
   function triggerPlayerPulse() {
     player.pulsePose = 1.0;
     spawnPulse(player.x, player.y, 1.18);
+    emitDetection("PLAYER", "SONAR PULSE", player.x, player.y, 520, 1.1);
     playPulseChime(clamp(player.x / WORLD_W, 0.05, 0.95));
   }
 
@@ -5552,6 +5644,7 @@
       simTime += motionDt;
       updatePlayer(motionDt, simTime);
       updateReactiveCorals(motionDt, simTime);
+      updateDetectionSystem(motionDt);
       updateSentries(motionDt, simTime);
       updatePantograph(motionDt, simTime);
       updateFish(motionDt, simTime);
@@ -5674,6 +5767,9 @@
     // 8b3. Sound-sensitive underwater sentries patrolling the central walkway
     renderSentries(simTime, pointer.x * 0.64, pointer.y * 0.48);
 
+    // 8b4. Live detection pings & sentry lock-on tracking vectors
+    renderDetectionSystem(simTime, pointer.x * 0.64, pointer.y * 0.48);
+
     // 8c. Interactive submerged pantograph network (arms, scissor bridges & tracking hubs)
     renderPantograph(simTime, pointer.x, pointer.y);
 
@@ -5758,6 +5854,7 @@
       n.ty = nextY;
       n.x = nextX;
       n.y = nextY;
+      emitDetection("MECH", "HUB DRAG", nextX, nextY, 440, 0.65, 380);
       return;
     }
 
@@ -5826,6 +5923,7 @@
   pantoRatioSlider?.addEventListener("input", () => {
     panto.ratio = parseFloat(pantoRatioSlider.value);
     if (pantoRatioVal) pantoRatioVal.textContent = `${panto.ratio.toFixed(2)}×`;
+    emitDetection("MECH", "RATIO SHIFT", panto.nodes.center.x, panto.nodes.center.y, 440, 0.65, 420);
   });
 
   pantoDampSlider?.addEventListener("input", () => {
