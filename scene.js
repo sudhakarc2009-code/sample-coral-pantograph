@@ -1373,7 +1373,9 @@
       if (r.layer !== layerName) continue;
       const breath = 0.48 + 0.32 * Math.sin(time * 1.15 + r.phase);
       const wake = pulseEnergyAt(r.x, r.y);
-      const glow = clamp((breath + wake * 0.95) * activeMood.glowBoost, 0.25, 1.55);
+      const distToPlayer = Math.hypot(r.x - player.x, r.y - player.y);
+      const prox = distToPlayer < 190 ? Math.pow(1 - distToPlayer / 190, 1.5) * 0.85 : 0;
+      const glow = clamp((breath + wake * 0.95 + prox) * activeMood.glowBoost, 0.25, 1.65);
       const col = r.sec ? activeMood.runeSecondary : activeMood.runePrimary;
 
       // Wide ambient halo
@@ -2053,7 +2055,7 @@
       const homeY = f.school === 0 ? 430 : 605;
       f.vy += (homeY - f.y) * 0.14 * dt;
 
-      // Gently scatter away from pointer
+      // Gently scatter away from pointer or player diver
       if (pointer.active) {
         const dx = f.x - pointer.wx;
         const dy = f.y - pointer.wy;
@@ -2062,6 +2064,16 @@
           const push = (1 - d / 130) * 260;
           f.vx += (dx / d) * push * dt;
           f.vy += (dy / d) * push * dt;
+        }
+      }
+      {
+        const pdx = f.x - player.x;
+        const pdy = f.y - player.y;
+        const pd = Math.hypot(pdx, pdy);
+        if (pd < 150 && pd > 1) {
+          const push = (1 - pd / 150) * (player.dashTimer > 0 ? 480 : 310);
+          f.vx += (pdx / pd) * push * dt;
+          f.vy += (pdy / pd) * push * dt;
         }
       }
 
@@ -2552,6 +2564,14 @@
           fg.vx += (dx / d) * (1 - d / 110) * 140 * dt;
         }
       }
+      {
+        const pdx = fg.x - player.x;
+        const pdy = fg.y - player.y;
+        const pd = Math.hypot(pdx, pdy);
+        if (pd < 120 && pd > 1) {
+          fg.vx += (pdx / pd) * (1 - pd / 120) * 220 * dt;
+        }
+      }
       if (fg.y < -24) fg.y = WORLD_H + 24;
       if (fg.x < -100) fg.x = WORLD_W + 100;
       if (fg.x > WORLD_W + 100) fg.x = -100;
@@ -2798,6 +2818,537 @@
   // MAIN RENDER LOOP
   // =========================================================================
 
+  // =========================================================================
+  // PLAYER CHARACTER: BIOLUMINESCENT DEEP-SEA EXPLORER & SANCTUARY ECHOES
+  // =========================================================================
+
+  const keys = new Set();
+
+  const player = {
+    x: 800,
+    y: 486,
+    vx: 0,
+    vy: 0,
+    facing: 1,        // smoothly eases between -1 (left) and 1 (right)
+    targetFacing: 1,
+    tilt: 0,          // body pitch angle in radians
+    kickPhase: 0,     // leg/arm animation cycle
+    breathPhase: 0,
+    dashTimer: 0,
+    dashCooldown: 0,
+    pulsePose: 0,     // brief arm-reach flare when triggering a sonar pulse
+    bubbleTimer: 0,
+    targetX: null,    // optional click-to-swim waypoint
+    targetY: null,
+    targetRingAlpha: 0,
+    cape: Array.from({ length: 7 }, (_, i) => ({ x: 800 - i * 8, y: 486 + i * 2 })),
+  };
+
+  // Discoverable glowing sanctuary echo rings tucked across the reef
+  const echoes = [
+    { id: 0, x: 432, y: 405, r: 22, found: false, pulse: 0, phase: 0.2, paletteIdx: 0 },
+    { id: 1, x: 800, y: 402, r: 24, found: false, pulse: 0, phase: 1.7, paletteIdx: 2 },
+    { id: 2, x: 1188, y: 368, r: 22, found: false, pulse: 0, phase: 3.1, paletteIdx: 1 },
+    { id: 3, x: 1002, y: 616, r: 21, found: false, pulse: 0, phase: 4.5, paletteIdx: 5 },
+  ];
+  const echoDots = Array.from(document.querySelectorAll(".echo-dot"));
+  const echoLabel = document.getElementById("echo-label");
+  const echoContainer = document.getElementById("echo-dots");
+
+  function refreshEchoHud() {
+    let foundCount = 0;
+    for (let i = 0; i < echoes.length; i++) {
+      if (echoes[i].found) foundCount++;
+      echoDots[i]?.classList.toggle("is-found", echoes[i].found);
+    }
+    if (echoLabel) {
+      echoLabel.textContent =
+        foundCount === echoes.length ? "Sanctum Awakened" : `${foundCount} / ${echoes.length} echoes`;
+    }
+    if (echoContainer) {
+      echoContainer.setAttribute(
+        "aria-label",
+        `Sanctuary echoes discovered: ${foundCount} of ${echoes.length}`
+      );
+    }
+  }
+
+  // Smooth canyon wall corridor bounds so the diver slides naturally beside stone walls
+  function getCorridorBounds(y) {
+    const t = clamp((y - 100) / 680, 0, 1);
+    const minX = lerp(290, 560, Math.pow(t, 1.35)) - (y > 320 && y < 560 ? 55 : 0);
+    const maxX = lerp(1310, 1040, Math.pow(t, 1.35)) + (y > 280 && y < 540 ? 55 : 0);
+    return { minX, maxX };
+  }
+
+  function triggerDash() {
+    if (player.dashCooldown > 0 || paused) return;
+    let dx = 0;
+    let dy = 0;
+    if (keys.has("arrowleft") || keys.has("a")) dx -= 1;
+    if (keys.has("arrowright") || keys.has("d")) dx += 1;
+    if (keys.has("arrowup") || keys.has("w")) dy -= 1;
+    if (keys.has("arrowdown") || keys.has("s")) dy += 1;
+
+    if (dx === 0 && dy === 0) {
+      if (player.targetX !== null && player.targetY !== null) {
+        dx = player.targetX - player.x;
+        dy = player.targetY - player.y;
+      } else {
+        dx = player.targetFacing;
+        dy = -0.06;
+      }
+    }
+    const len = Math.hypot(dx, dy) || 1;
+    dx /= len;
+    dy /= len;
+
+    player.vx = dx * 520;
+    player.vy = dy * 460;
+    player.dashTimer = 0.28;
+    player.dashCooldown = 1.1;
+    if (Math.abs(dx) > 0.12) player.targetFacing = dx >= 0 ? 1 : -1;
+
+    // Emit crisp water dash burst + bubbles + spore trail
+    spawnPulse(player.x, player.y, 0.55);
+    playPulseChime(clamp(player.x / WORLD_W, 0.15, 0.85));
+    for (let i = 0; i < 12; i++) {
+      bubbles.push({
+        x: player.x - dx * 18 + (Math.random() - 0.5) * 20,
+        y: player.y - dy * 12 + (Math.random() - 0.5) * 18,
+        r: 2 + Math.random() * 4.5,
+        vy: 35 + Math.random() * 55,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  function triggerPlayerPulse() {
+    player.pulsePose = 1.0;
+    spawnPulse(player.x, player.y, 1.18);
+    playPulseChime(clamp(player.x / WORLD_W, 0.05, 0.95));
+  }
+
+  function updatePlayer(dt, time) {
+    player.dashTimer = Math.max(0, player.dashTimer - dt);
+    player.dashCooldown = Math.max(0, player.dashCooldown - dt);
+    player.pulsePose = Math.max(0, player.pulsePose - dt * 1.9);
+    player.targetRingAlpha = Math.max(0, player.targetRingAlpha - dt * 0.65);
+
+    // Direct keyboard swim input
+    let ix = 0;
+    let iy = 0;
+    if (keys.has("arrowleft") || keys.has("a")) ix -= 1;
+    if (keys.has("arrowright") || keys.has("d")) ix += 1;
+    if (keys.has("arrowup") || keys.has("w")) iy -= 1;
+    if (keys.has("arrowdown") || keys.has("s")) iy += 1;
+
+    const usingKeys = ix !== 0 || iy !== 0;
+    if (usingKeys) {
+      player.targetX = null;
+      player.targetY = null;
+      const len = Math.hypot(ix, iy);
+      ix /= len;
+      iy /= len;
+    } else if (player.targetX !== null && player.targetY !== null) {
+      // Smooth click-to-swim waypoint steering
+      const dx = player.targetX - player.x;
+      const dy = player.targetY - player.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 22) {
+        const arrive = clamp(d / 110, 0.25, 1.0);
+        ix = (dx / d) * arrive;
+        iy = (dy / d) * arrive;
+      } else {
+        player.targetX = null;
+        player.targetY = null;
+      }
+    }
+
+    const thrust = player.dashTimer > 0 ? 115 : 820;
+    player.vx += ix * thrust * dt;
+    player.vy += iy * thrust * dt;
+
+    // Quadratic-feel water drag for silky glide
+    const drag = player.dashTimer > 0 ? 1.85 : 3.25;
+    const damp = Math.exp(-drag * dt);
+    player.vx *= damp;
+    player.vy *= damp;
+
+    // Soft speed limit when not dashing
+    const spd = Math.hypot(player.vx, player.vy);
+    const maxSpd = player.dashTimer > 0 ? 540 : 285;
+    if (spd > maxSpd) {
+      player.vx = (player.vx / spd) * maxSpd;
+      player.vy = (player.vy / spd) * maxSpd;
+    }
+
+    // Subtle idle buoyancy bob
+    player.breathPhase += dt * 1.9;
+    const bobVy = spd < 24 ? Math.sin(player.breathPhase) * 14 : 0;
+
+    player.x += player.vx * dt;
+    player.y += (player.vy + bobVy) * dt;
+
+    // Smooth corridor clamping so diver slides naturally beside ruins & coral walls
+    player.y = clamp(player.y, 76, 742);
+    const bounds = getCorridorBounds(player.y);
+    if (player.x < bounds.minX) {
+      player.x = bounds.minX;
+      player.vx = Math.max(0, player.vx);
+    } else if (player.x > bounds.maxX) {
+      player.x = bounds.maxX;
+      player.vx = Math.min(0, player.vx);
+    }
+
+    // Smooth horizontal facing turn & dynamic velocity tilt
+    if (Math.abs(ix) > 0.14) {
+      player.targetFacing = ix >= 0 ? 1 : -1;
+    } else if (Math.abs(player.vx) > 28) {
+      player.targetFacing = player.vx >= 0 ? 1 : -1;
+    }
+    player.facing = lerp(player.facing, player.targetFacing, 1 - Math.exp(-dt * 9.5));
+
+    const speedNorm = clamp(spd / 270, 0, 1.35);
+    const desiredTilt =
+      clamp(player.vy / 340, -0.52, 0.52) * player.targetFacing +
+      clamp(player.vx / 480, -0.22, 0.22) * player.targetFacing * 0.45;
+    player.tilt = lerp(player.tilt, desiredTilt, 1 - Math.exp(-dt * 7.2));
+
+    // Swim kick cycle accelerates smoothly with speed
+    player.kickPhase += dt * (3.1 + speedNorm * 9.6);
+
+    // Update flowing bioluminescent cape chain
+    const anchorX = player.x - Math.sign(player.facing || 1) * 10;
+    const anchorY = player.y - 8;
+    player.cape[0].x = anchorX;
+    player.cape[0].y = anchorY;
+    const segLen = 9.5;
+    for (let i = 1; i < player.cape.length; i++) {
+      const prev = player.cape[i - 1];
+      const cur = player.cape[i];
+      // Trailing drift opposite swim direction + water flutter
+      cur.x -= (Math.sign(player.facing || 1) * 42 + player.vx * 0.22) * dt;
+      cur.y += (Math.sin(time * 5.2 - i * 0.9) * (18 + speedNorm * 32) - player.vy * 0.18) * dt;
+      const dx = cur.x - prev.x;
+      const dy = cur.y - prev.y;
+      const d = Math.hypot(dx, dy) || 0.001;
+      cur.x = prev.x + (dx / d) * segLen;
+      cur.y = prev.y + (dy / d) * segLen;
+    }
+
+    // Gentle helmet exhaust bubbles
+    player.bubbleTimer -= dt * (player.dashTimer > 0 ? 3.2 : 1 + speedNorm * 0.9);
+    if (player.bubbleTimer <= 0) {
+      player.bubbleTimer = 0.26 + Math.random() * 0.28;
+      bubbles.push({
+        x: player.x + (player.facing >= 0 ? 4 : -4) + (Math.random() - 0.5) * 6,
+        y: player.y - 26,
+        r: 1.6 + Math.random() * 3.1,
+        vy: 36 + Math.random() * 34,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+
+    // Discoverable Sanctuary Echo proximity check
+    for (const ec of echoes) {
+      ec.pulse = Math.max(0, ec.pulse - dt * 0.8);
+      if (!ec.found) {
+        const d = Math.hypot(player.x - ec.x, player.y - ec.y);
+        if (d < ec.r + 34) {
+          ec.found = true;
+          ec.pulse = 1.4;
+          spawnPulse(ec.x, ec.y, 1.25);
+          playPulseChime(0.2 + ec.id * 0.2);
+          refreshEchoHud();
+          // Celebrate awakening all 4 echoes with a grand sanctuary bloom wave!
+          if (echoes.every((item) => item.found)) {
+            setTimeout(() => {
+              spawnPulse(800, 412, 1.7);
+              playPulseChime(0.85);
+            }, 340);
+          }
+        }
+      }
+    }
+  }
+
+  function renderEchoes(time, px, py) {
+    ctx.save();
+    ctx.translate(px, py);
+    for (const ec of echoes) {
+      const col = activeMood.coralPalette[ec.paletteIdx];
+      const bob = Math.sin(time * 1.4 + ec.phase) * 6;
+      const ex = ec.x;
+      const ey = ec.y + bob;
+      const spin = time * (ec.found ? 0.9 : 0.45) + ec.phase;
+
+      const glowStrength = ec.found
+        ? 0.24 + ec.pulse * 0.35
+        : 0.34 + 0.16 * Math.sin(time * 2.2 + ec.phase);
+      drawGlow(ctx, ex, ey, ec.r * (ec.found ? 3.2 : 3.8), col, glowStrength * activeMood.glowBoost);
+
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.globalCompositeOperation = "lighter";
+
+      // Rotating arcane outer ring
+      ctx.save();
+      ctx.rotate(spin);
+      ctx.strokeStyle = rgba(col, ec.found ? 0.45 : 0.82);
+      ctx.lineWidth = ec.found ? 1.5 : 2.1;
+      ctx.setLineDash(ec.found ? [8, 8] : [14, 9]);
+      ctx.beginPath();
+      ctx.arc(0, 0, ec.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Inner diamond echo core
+      const coreR = ec.found ? 5.5 : 8 + Math.sin(time * 3 + ec.phase) * 1.6;
+      ctx.fillStyle = rgba(lerpRGB(col, [255, 255, 255], ec.found ? 0.35 : 0.72), ec.found ? 0.55 : 0.94);
+      ctx.beginPath();
+      ctx.moveTo(0, -coreR);
+      ctx.lineTo(coreR * 0.7, 0);
+      ctx.lineTo(0, coreR);
+      ctx.lineTo(-coreR * 0.7, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function renderPlayer(time, px, py) {
+    const drawX = player.x + px * 0.72;
+    const drawY = player.y + py * 0.56;
+    const spd = Math.hypot(player.vx, player.vy);
+    const speedNorm = clamp(spd / 270, 0, 1.3);
+    const suitBase = [12, 26, 48];
+    const suitLit = lerpRGB([28, 72, 112], activeMood.runePrimary, 0.35);
+    const trim = activeMood.runePrimary;
+    const warmAccent = activeMood.runeSecondary;
+
+    // 0. Subtle click-to-swim waypoint marker ring
+    if (player.targetX !== null && player.targetY !== null && player.targetRingAlpha > 0.02) {
+      const tx = player.targetX + px * 0.72;
+      const ty = player.targetY + py * 0.56;
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.strokeStyle = rgba(trim, player.targetRingAlpha * 0.55);
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 12 + (1 - player.targetRingAlpha) * 18, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 1. Flowing physics-driven bioluminescent cape/scarf (drawn in world space behind diver)
+    ctx.save();
+    ctx.translate(px * 0.72, py * 0.56);
+    const capeGrad = ctx.createLinearGradient(
+      player.cape[0].x,
+      player.cape[0].y,
+      player.cape[player.cape.length - 1].x,
+      player.cape[player.cape.length - 1].y
+    );
+    capeGrad.addColorStop(0, rgba(trim, 0.86));
+    capeGrad.addColorStop(0.5, rgba(activeMood.coralPalette[3], 0.58));
+    capeGrad.addColorStop(1, rgba(trim, 0.04));
+
+    ctx.fillStyle = capeGrad;
+    ctx.beginPath();
+    ctx.moveTo(player.cape[0].x, player.cape[0].y - 5);
+    for (let i = 1; i < player.cape.length; i++) {
+      const w = lerp(6, 1.2, i / (player.cape.length - 1));
+      ctx.lineTo(player.cape[i].x, player.cape[i].y - w);
+    }
+    for (let i = player.cape.length - 1; i >= 0; i--) {
+      const w = lerp(6, 1.2, i / (player.cape.length - 1));
+      ctx.lineTo(player.cape[i].x, player.cape[i].y + w);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // 2. Soft ambient glow halo around diver for crisp silhouette readability
+    drawGlow(ctx, drawX, drawY - 4, 88 + speedNorm * 28, trim, (0.24 + player.pulsePose * 0.35) * activeMood.glowBoost);
+
+    // 3. Articulated deep-sea explorer body
+    ctx.save();
+    ctx.translate(drawX, drawY);
+    const scaleX = Math.abs(player.facing) < 0.08 ? 0.08 * (player.facing >= 0 ? 1 : -1) : player.facing;
+    ctx.scale(scaleX, 1);
+    ctx.rotate(player.tilt);
+
+    // Soft forward volumetric helmet headlamp beam illuminating nearby ruins & reefs
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const beamLen = 215 + speedNorm * 45;
+    const beamGrad = ctx.createLinearGradient(12, -18, 12 + beamLen, -14);
+    beamGrad.addColorStop(0, rgba(lerpRGB(trim, [255, 250, 232], 0.52), 0.24 * activeMood.glowBoost));
+    beamGrad.addColorStop(0.55, rgba(trim, 0.09 * activeMood.glowBoost));
+    beamGrad.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = beamGrad;
+    ctx.beginPath();
+    ctx.moveTo(10, -21);
+    ctx.lineTo(12 + beamLen, -72);
+    ctx.lineTo(12 + beamLen, 42);
+    ctx.lineTo(10, -13);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Helper for articulated swim leg + flipper
+    const drawLeg = (phaseOffset, isBack) => {
+      const swingAmp = 0.24 + speedNorm * 0.44;
+      const hipAng = 0.32 + speedNorm * 0.85 + Math.sin(player.kickPhase + phaseOffset) * swingAmp;
+      const kneeAng = Math.sin(player.kickPhase + phaseOffset - 0.85) * (0.28 + speedNorm * 0.38);
+
+      ctx.save();
+      ctx.translate(-3, 8);
+      ctx.rotate(hipAng);
+      ctx.strokeStyle = rgbStr(isBack ? suitBase : suitLit);
+      ctx.lineWidth = isBack ? 6.2 : 6.8;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, 14);
+      ctx.stroke();
+
+      ctx.translate(0, 14);
+      ctx.rotate(kneeAng);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, 13);
+      ctx.stroke();
+
+      // Luminous flipper blade
+      ctx.fillStyle = rgba(isBack ? lerpRGB(suitBase, trim, 0.35) : lerpRGB(suitLit, trim, 0.58), 0.94);
+      ctx.beginPath();
+      ctx.moveTo(-2, 12);
+      ctx.lineTo(12, 18);
+      ctx.lineTo(10, 23);
+      ctx.lineTo(-4, 17);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    };
+
+    // Rear leg
+    drawLeg(Math.PI, true);
+
+    // Rear arm
+    const armSwim = -0.35 - speedNorm * 0.72 + Math.sin(player.kickPhase * 0.5) * 0.22;
+    const armReach = player.pulsePose * 0.95;
+    ctx.save();
+    ctx.translate(2, -11);
+    ctx.rotate(armSwim - armReach);
+    ctx.strokeStyle = rgbStr(suitBase);
+    ctx.lineWidth = 5.4;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, 14);
+    ctx.lineTo(4, 21);
+    ctx.stroke();
+    ctx.restore();
+
+    // Back-mounted aether / air tank with tiny glowing gauge strip
+    ctx.save();
+    ctx.translate(-10, -14);
+    ctx.rotate(0.14 + speedNorm * 0.22);
+    ctx.fillStyle = "rgb(20, 48, 76)";
+    ctx.strokeStyle = rgba(warmAccent, 0.55);
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(-5.5, 0, 11, 22, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = rgba(trim, player.dashCooldown > 0 ? 0.4 : 0.92);
+    ctx.fillRect(-2, 6, 4, 11);
+    ctx.restore();
+
+    // Sleek torso tunic with gentle forward swim pitch
+    ctx.save();
+    ctx.rotate(0.14 + speedNorm * 0.42);
+    const torsoGrad = ctx.createLinearGradient(-7, -14, 9, 10);
+    torsoGrad.addColorStop(0, rgbStr(suitLit));
+    torsoGrad.addColorStop(1, rgbStr(suitBase));
+    ctx.fillStyle = torsoGrad;
+    ctx.beginPath();
+    ctx.roundRect(-7.5, -14, 15, 25, 6.5);
+    ctx.fill();
+    // Glowing chest seam & emblem
+    ctx.strokeStyle = rgba(trim, 0.85);
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(2, -11);
+    ctx.lineTo(2, 7);
+    ctx.stroke();
+    ctx.fillStyle = rgba(lerpRGB(trim, [255, 255, 255], 0.55), 0.96);
+    ctx.beginPath();
+    ctx.arc(2.5, -5, 2.7, 0, Math.PI * 2);
+    ctx.fill();
+    // Belt strap
+    ctx.fillStyle = rgba(warmAccent, 0.72);
+    ctx.fillRect(-7.5, 4, 15, 2.6);
+    ctx.restore();
+
+    // Front leg
+    drawLeg(0, false);
+
+    // Front arm
+    ctx.save();
+    ctx.translate(4, -10);
+    ctx.rotate(armSwim + 0.35 - armReach * 1.15);
+    ctx.strokeStyle = rgbStr(suitLit);
+    ctx.lineWidth = 5.8;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(1, 13);
+    ctx.lineTo(5, 21);
+    ctx.stroke();
+    // Glowing wrist lantern cuff
+    ctx.fillStyle = rgba(trim, 0.92);
+    ctx.beginPath();
+    ctx.arc(4.5, 19.5, 2.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Round illuminated diving helmet
+    ctx.save();
+    ctx.translate(3 + speedNorm * 3.5, -21);
+    ctx.rotate(0.08 + speedNorm * 0.14);
+    ctx.fillStyle = "rgb(18, 42, 68)";
+    ctx.strokeStyle = rgba(lerpRGB(warmAccent, [220, 245, 255], 0.35), 0.75);
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.arc(0, 0, 10.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing curved visor glass facing forward
+    const visorGrad = ctx.createRadialGradient(4.5, -2, 1, 4, 0, 7.5);
+    visorGrad.addColorStop(0, "rgba(255, 255, 255, 0.96)");
+    visorGrad.addColorStop(0.45, rgba(trim, 0.92));
+    visorGrad.addColorStop(1, rgba(activeMood.coralPalette[3], 0.72));
+    ctx.fillStyle = visorGrad;
+    ctx.beginPath();
+    ctx.ellipse(4.4, -0.4, 5.6, 4.8, -0.08, 0, Math.PI * 2);
+    ctx.fill();
+
+    // tiny helmet specular glint
+    ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+    ctx.beginPath();
+    ctx.arc(6.2, -2.5, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
+  }
+
   let paused = false;
   let simTime = 0;
   let lastTs = performance.now();
@@ -2805,18 +3356,21 @@
   function renderFrame(dt) {
     updateMood(dt);
 
-    // Smooth parallax follow (plus whisper-subtle breathing sway even idle)
-    const idleX = reducedMotion ? 0 : Math.sin(simTime * 0.22) * 8;
-    const idleY = reducedMotion ? 0 : Math.cos(simTime * 0.19) * 4;
-    pointer.x = lerp(pointer.x, pointer.tx + idleX, 1 - Math.exp(-dt * 4.2));
-    pointer.y = lerp(pointer.y, pointer.ty + idleY, 1 - Math.exp(-dt * 4.2));
-
     if (!paused) {
       const motionDt = reducedMotion ? dt * 0.22 : dt;
       simTime += motionDt;
+      updatePlayer(motionDt, simTime);
       updateFish(motionDt, simTime);
       updateAtmosphere(motionDt, simTime);
     }
+
+    // Blend subtle camera parallax with diver exploration position + gentle mouse look
+    const idleX = reducedMotion ? 0 : Math.sin(simTime * 0.22) * 8;
+    const idleY = reducedMotion ? 0 : Math.cos(simTime * 0.19) * 4;
+    const camTrackX = clamp((800 - player.x) * 0.085, -36, 36);
+    const camTrackY = clamp((450 - player.y) * 0.065, -22, 22);
+    pointer.x = lerp(pointer.x, pointer.tx * 0.55 + camTrackX + idleX, 1 - Math.exp(-dt * 4.0));
+    pointer.y = lerp(pointer.y, pointer.ty * 0.55 + camTrackY + idleY, 1 - Math.exp(-dt * 4.0));
 
     ctx.save();
     ctx.scale(dpr, dpr);
@@ -2914,8 +3468,14 @@
       }
     }
 
+    // 8b. Discoverable glowing Sanctuary Echo rings
+    renderEchoes(simTime, pointer.x * 0.64, pointer.y * 0.48);
+
     // 9. Closer school of glowing reef fish weaving across the shelves
     renderFish(1, simTime, pointer.x * 0.78, pointer.y * 0.55, 0.88);
+
+    // 9b. Player deep-sea explorer character (swimming smoothly with glowing beam & cape)
+    renderPlayer(simTime, pointer.x, pointer.y);
 
     // 10. Subtle bioluminescent cursor wake shimmering in the water
     if (pointer.active) {
@@ -2987,7 +3547,10 @@
 
   canvas.addEventListener("pointerdown", (e) => {
     const w = screenToWorld(e.clientX, e.clientY);
-    spawnPulse(w.x, w.y, 1.0);
+    player.targetX = clamp(w.x, 120, WORLD_W - 120);
+    player.targetY = clamp(w.y, 76, 742);
+    player.targetRingAlpha = 1.0;
+    spawnPulse(w.x, w.y, 0.85);
     playPulseChime(w.x / WORLD_W);
   });
 
@@ -3011,8 +3574,7 @@
 
   // Pulse button
   document.getElementById("btn-pulse").addEventListener("click", () => {
-    spawnPulse(800, 412, 1.15);
-    playPulseChime(0.5);
+    triggerPlayerPulse();
   });
 
   // Pause button
@@ -3136,23 +3698,38 @@
 
   btnAudio.addEventListener("click", toggleAudio);
 
-  // Keyboard shortcuts
+  // Keyboard movement & shortcuts
   window.addEventListener("keydown", (e) => {
     if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
     const k = e.key.toLowerCase();
-    if (k === " ") {
+    if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) {
       e.preventDefault();
+    }
+    if (k === "shift") {
+      if (!e.repeat) triggerDash();
+      return;
+    }
+    keys.add(k);
+    if (e.repeat) return;
+    if (k === " ") {
       togglePause();
-    } else if (k === "p") {
-      spawnPulse(800, 412, 1.15);
-      playPulseChime(0.5);
+    } else if (k === "p" || k === "e") {
+      triggerPlayerPulse();
     } else if (k === "m") {
       const next = moodOrder[(moodOrder.indexOf(targetMoodKey) + 1) % moodOrder.length];
       setMood(next);
-    } else if (k === "s") {
+    } else if (k === "v") {
       toggleAudio();
     } else if (k === "h") {
       toggleHud();
     }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    keys.delete(e.key.toLowerCase());
+  });
+
+  window.addEventListener("blur", () => {
+    keys.clear();
   });
 })();
