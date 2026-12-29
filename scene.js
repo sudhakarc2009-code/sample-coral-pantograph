@@ -864,6 +864,7 @@
       ctx.arc(d.x, d.y, d.r * 0.72, 0, Math.PI * 2);
       ctx.fill();
     }
+
     ctx.restore();
   }
 
@@ -1400,6 +1401,7 @@
 
       ctx.restore();
     }
+
     ctx.restore();
   }
 
@@ -1914,6 +1916,7 @@
       }
     }
 
+
     ctx.restore();
   }
 
@@ -1984,6 +1987,7 @@
 
       ctx.restore();
     }
+
     ctx.restore();
   }
 
@@ -2130,6 +2134,7 @@
 
       ctx.restore();
     }
+
     ctx.restore();
   }
 
@@ -2292,6 +2297,7 @@
         ctx.fill();
       }
     }
+
     ctx.restore();
   }
 
@@ -2468,6 +2474,7 @@
       ctx.fill();
       ctx.restore();
     }
+
 
     ctx.restore();
   }
@@ -2777,6 +2784,7 @@
       }
       ctx.stroke();
     }
+
     ctx.restore();
   }
 
@@ -2806,6 +2814,7 @@
       ctx.closePath();
       ctx.fill();
     }
+
     ctx.restore();
   }
 
@@ -3144,6 +3153,7 @@
 
       ctx.restore();
     }
+
     ctx.restore();
   }
 
@@ -3373,6 +3383,7 @@
     ctx.arc(6.2, -2.5, 1.4, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+
 
     ctx.restore();
   }
@@ -3621,6 +3632,7 @@
     ctx.arc(px, py, Math.max(1.7, width * 0.22), 0, Math.PI * 2);
     ctx.fill();
 
+
     ctx.restore();
   }
 
@@ -3743,6 +3755,7 @@
       ctx.fillText(panto.nodes[interactiveKey].label, 0, -radius - 16);
     }
 
+
     ctx.restore();
   }
 
@@ -3761,6 +3774,7 @@
       ctx.lineTo(pts[i].x, pts[i].y);
       ctx.stroke();
     }
+
     ctx.restore();
   }
 
@@ -3825,8 +3839,408 @@
     drawPantoJoint(nR.x, nR.y, 12.5, colPrimary, -time * 0.4, "right", time);
     drawPantoJoint(nC.x, nC.y, 16, colSecondary, Math.atan2(nC.y - aT.y, nC.x - aT.x), "center", time);
 
+
     ctx.restore();
   }
+
+  // =========================================================================
+  // MINIATURE GEOMETRIC BLUEPRINT (Live Wireframe Schematic)
+  // =========================================================================
+
+  const bpCard = document.getElementById("blueprint-card");
+  const btnBpToggle = document.getElementById("btn-bp-toggle");
+  const bpCanvas = document.getElementById("blueprint-canvas");
+  const bpCtx = bpCanvas ? bpCanvas.getContext("2d") : null;
+  const bpLinksEl = document.getElementById("bp-links");
+  const BP_W = 448;
+  const BP_H = 252;
+  const BP_SX = BP_W / WORLD_W;
+  const BP_SY = BP_H / WORLD_H;
+
+  function renderBlueprint(time) {
+    if (!bpCtx || bpCard?.classList.contains("is-collapsed")) return;
+    const g = bpCtx;
+    const primary = activeMood.runePrimary;
+    const secondary = activeMood.runeSecondary;
+    const gridCol = "rgba(96, 210, 248, 0.11)";
+    const fineGridCol = "rgba(96, 210, 248, 0.05)";
+    const wireDim = rgba(activeMood.causticColor, 0.3);
+    const wireMid = rgba(primary, 0.62);
+    const wireBright = rgba(lerpRGB(primary, [255, 255, 255], 0.45), 0.94);
+
+    // 1. Deep cyanotype blueprint background
+    const bg = g.createRadialGradient(BP_W * 0.5, BP_H * 0.45, 20, BP_W * 0.5, BP_H * 0.5, BP_W * 0.68);
+    bg.addColorStop(0, "rgb(7, 38, 72)");
+    bg.addColorStop(1, "rgb(2, 16, 36)");
+    g.fillStyle = bg;
+    g.fillRect(0, 0, BP_W, BP_H);
+
+    // 2. Crisp architectural drafting grid + ticks
+    g.lineWidth = 1;
+    g.strokeStyle = fineGridCol;
+    g.beginPath();
+    for (let x = 16; x < BP_W; x += 16) {
+      g.moveTo(x + 0.5, 0);
+      g.lineTo(x + 0.5, BP_H);
+    }
+    for (let y = 16; y < BP_H; y += 16) {
+      g.moveTo(0, y + 0.5);
+      g.lineTo(BP_W, y + 0.5);
+    }
+    g.stroke();
+
+    g.strokeStyle = gridCol;
+    g.beginPath();
+    for (let x = 64; x < BP_W; x += 64) {
+      g.moveTo(x + 0.5, 0);
+      g.lineTo(x + 0.5, BP_H);
+    }
+    for (let y = 64; y < BP_H; y += 64) {
+      g.moveTo(0, y + 0.5);
+      g.lineTo(BP_W, y + 0.5);
+    }
+    g.stroke();
+
+    // Central schematic datum axes (dashed crosshair)
+    g.save();
+    g.strokeStyle = "rgba(116, 224, 250, 0.2)";
+    g.setLineDash([6, 5]);
+    g.beginPath();
+    g.moveTo(BP_W * 0.5, 8);
+    g.lineTo(BP_W * 0.5, BP_H - 8);
+    g.moveTo(8, BP_H * 0.5);
+    g.lineTo(BP_W - 8, BP_H * 0.5);
+    g.stroke();
+    g.restore();
+
+    // Sweeping gentle sonar scan line
+    const scanX = ((time * 54) % (BP_W + 60)) - 30;
+    const scanGrad = g.createLinearGradient(scanX - 28, 0, scanX + 4, 0);
+    scanGrad.addColorStop(0, "rgba(0,0,0,0)");
+    scanGrad.addColorStop(1, rgba(primary, 0.14));
+    g.fillStyle = scanGrad;
+    g.fillRect(scanX - 28, 0, 32, BP_H);
+
+    // 3. Geometric ancient wall & sanctuary arch wireframe shapes
+    g.save();
+    g.scale(BP_SX, BP_SY);
+
+    g.strokeStyle = wireDim;
+    g.lineWidth = 3.2;
+
+    // Left wall silhouette outline
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(176, 86);
+    g.lineTo(258, 220);
+    g.lineTo(342, 330);
+    g.lineTo(452, 505);
+    g.lineTo(548, 705);
+    g.lineTo(650, 900);
+    g.stroke();
+
+    // Right wall silhouette outline
+    g.beginPath();
+    g.moveTo(1600, 0);
+    g.lineTo(1358, 112);
+    g.lineTo(1262, 280);
+    g.lineTo(1168, 485);
+    g.lineTo(1066, 680);
+    g.lineTo(956, 900);
+    g.stroke();
+
+    // Central Sanctuary Arch shape & concentric seal geometry
+    g.strokeStyle = rgba(activeMood.causticColor, 0.42);
+    g.lineWidth = 3.4;
+    g.beginPath();
+    g.arc(800, 372, 120, Math.PI, 0, false);
+    g.lineTo(920, 680);
+    g.moveTo(680, 372);
+    g.lineTo(680, 680);
+    g.stroke();
+
+    // Sanctuary pylons rectangles
+    g.strokeStyle = "rgba(116, 222, 248, 0.25)";
+    g.lineWidth = 2.6;
+    g.strokeRect(595, 250, 83, 430);
+    g.strokeRect(922, 240, 86, 440);
+
+    // Inner concentric geometric seal circle + radial cross
+    g.beginPath();
+    g.arc(800, 398, 52, 0, Math.PI * 2);
+    g.moveTo(826, 398);
+    g.arc(800, 398, 26, 0, Math.PI * 2);
+    g.stroke();
+
+    // Coral shelf schematic arc shapes
+    g.strokeStyle = rgba(activeMood.coralPalette[1], 0.36);
+    g.lineWidth = 2.6;
+    for (const s of shelves) {
+      if (s.layer === "fg") continue;
+      const sx = s.side === 1 ? s.x + s.w * 0.32 : s.x - s.w * 0.32;
+      g.beginPath();
+      g.ellipse(sx, s.y + 8, s.w * 0.42, 14, 0, 0, Math.PI * 2);
+      g.stroke();
+    }
+
+    // 4. Discoverable Echo relic markers (dashed circle or lit diamond)
+    for (const ec of echoes) {
+      const col = activeMood.coralPalette[ec.paletteIdx];
+      g.save();
+      g.translate(ec.x, ec.y);
+      if (ec.found) {
+        g.fillStyle = rgba(col, 0.85);
+        g.beginPath();
+        g.moveTo(0, -14);
+        g.lineTo(14, 0);
+        g.lineTo(0, 14);
+        g.lineTo(-14, 0);
+        g.closePath();
+        g.fill();
+      } else {
+        g.strokeStyle = rgba(col, 0.65);
+        g.lineWidth = 3;
+        g.setLineDash([8, 6]);
+        g.beginPath();
+        g.arc(0, 0, 20, 0, Math.PI * 2);
+        g.stroke();
+      }
+      g.restore();
+    }
+
+    // Active click/sonar pulse rings mirrored on blueprint
+    for (const p of pulses) {
+      g.strokeStyle = rgba(primary, p.alpha * 0.55);
+      g.lineWidth = 3.2;
+      g.beginPath();
+      g.arc(p.x, p.y, p.radius * 0.9, 0, Math.PI * 2);
+      g.stroke();
+    }
+
+    // 5. Live Pantograph Network Geometric Wireframe (lines, diamonds & connection points!)
+    if (panto.visible) {
+      const aL = panto.anchors.left;
+      const aR = panto.anchors.right;
+      const aT = panto.anchors.top;
+      const nL = panto.nodes.left;
+      const nC = panto.nodes.center;
+      const nR = panto.nodes.right;
+      const ikL = solveIK(aL.x, aL.y, nL.x, nL.y, 245, 240, -1);
+      const ikR = solveIK(aR.x, aR.y, nR.x, nR.y, 245, 240, 1);
+
+      // Fading trace path lines
+      if (panto.showTrace && panto.traceCenter.length > 1) {
+        g.strokeStyle = rgba(secondary, 0.48);
+        g.lineWidth = 2.8;
+        g.beginPath();
+        panto.traceCenter.forEach((pt, idx) => {
+          if (idx === 0) g.moveTo(pt.x, pt.y);
+          else g.lineTo(pt.x, pt.y);
+        });
+        g.stroke();
+      }
+
+      // Wireframe helper for scissor diamond geometry
+      const drawBpScissor = (x1, y1, x2, y2, stages, strokeCol) => {
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const dist = Math.hypot(dx, dy) || 1;
+        const nx = -dy / dist;
+        const ny = dx / dist;
+        const segSpan = dist / stages;
+        const armLen = Math.max(segSpan * 0.62, 62);
+        const h = Math.min(Math.sqrt(Math.max(25, armLen * armLen - (segSpan * 0.5) * (segSpan * 0.5))), 54);
+        const pts = [];
+        g.strokeStyle = strokeCol;
+        g.lineWidth = 3.2;
+        for (let i = 0; i < stages; i++) {
+          const ax = lerp(x1, x2, i / stages);
+          const ay = lerp(y1, y2, i / stages);
+          const bx = lerp(x1, x2, (i + 1) / stages);
+          const by = lerp(y1, y2, (i + 1) / stages);
+          const mx = lerp(x1, x2, (i + 0.5) / stages);
+          const my = lerp(y1, y2, (i + 0.5) / stages);
+          const tx = mx + nx * h;
+          const ty = my + ny * h;
+          const kx = mx - nx * h;
+          const ky = my - ny * h;
+          g.beginPath();
+          g.moveTo(ax, ay);
+          g.lineTo(tx, ty);
+          g.lineTo(bx, by);
+          g.lineTo(kx, ky);
+          g.closePath();
+          g.stroke();
+          pts.push([tx, ty], [kx, ky]);
+          if (i > 0) pts.push([ax, ay]);
+        }
+        return pts;
+      };
+
+      const topPts = drawBpScissor(aT.x, aT.y, nC.x, nC.y, 2, rgba(secondary, 0.72));
+      const leftPts = drawBpScissor(nL.x, nL.y, nC.x, nC.y, 2, wireMid);
+      const rightPts = drawBpScissor(nC.x, nC.y, nR.x, nR.y, 2, wireMid);
+
+      // Primary 2-bone IK arm lines
+      g.strokeStyle = wireBright;
+      g.lineWidth = 4.6;
+      g.beginPath();
+      g.moveTo(aL.x, aL.y);
+      g.lineTo(ikL.x, ikL.y);
+      g.lineTo(nL.x, nL.y);
+      g.moveTo(aR.x, aR.y);
+      g.lineTo(ikR.x, ikR.y);
+      g.lineTo(nR.x, nR.y);
+      g.stroke();
+
+      // Dashed geometric datum baseline connecting L-HUB -> MASTER -> R-HUB
+      g.save();
+      g.strokeStyle = rgba(secondary, 0.45);
+      g.lineWidth = 2.6;
+      g.setLineDash([12, 8]);
+      g.beginPath();
+      g.moveTo(nL.x, nL.y);
+      g.lineTo(nC.x, nC.y);
+      g.lineTo(nR.x, nR.y);
+      g.stroke();
+      g.restore();
+
+      // Small scissor connection dots
+      g.fillStyle = wireBright;
+      for (const [jx, jy] of [...topPts, ...leftPts, ...rightPts]) {
+        g.beginPath();
+        g.arc(jx, jy, 6.5, 0, Math.PI * 2);
+        g.fill();
+      }
+
+      // Square wall anchor mounts
+      for (const a of [aL, aR, aT]) {
+        g.fillStyle = "#03152c";
+        g.strokeStyle = rgba(secondary, 0.92);
+        g.lineWidth = 4;
+        g.fillRect(a.x - 12, a.y - 12, 24, 24);
+        g.strokeRect(a.x - 12, a.y - 12, 24, 24);
+      }
+
+      // Elbow pivot circles
+      for (const el of [ikL, ikR]) {
+        g.fillStyle = "#03152c";
+        g.strokeStyle = wireBright;
+        g.lineWidth = 3.8;
+        g.beginPath();
+        g.arc(el.x, el.y, 11, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+      }
+
+      // Left & Right relay node diamonds
+      for (const n of [nL, nR]) {
+        g.save();
+        g.translate(n.x, n.y);
+        g.fillStyle = rgba(primary, 0.28);
+        g.strokeStyle = wireBright;
+        g.lineWidth = 4;
+        g.beginPath();
+        g.moveTo(0, -18);
+        g.lineTo(18, 0);
+        g.lineTo(0, 18);
+        g.lineTo(-18, 0);
+        g.closePath();
+        g.fill();
+        g.stroke();
+        g.restore();
+      }
+
+      // Master Hub double-ring targeting circle
+      g.save();
+      g.translate(nC.x, nC.y);
+      g.fillStyle = rgba(secondary, 0.32);
+      g.strokeStyle = rgba(secondary, 0.98);
+      g.lineWidth = 4.5;
+      g.beginPath();
+      g.arc(0, 0, 22, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      g.beginPath();
+      g.moveTo(-32, 0);
+      g.lineTo(32, 0);
+      g.moveTo(0, -32);
+      g.lineTo(0, 32);
+      g.stroke();
+      g.restore();
+    }
+
+    // 6. Live Player Diver directional chevron marker
+    g.save();
+    g.translate(player.x, player.y);
+    const pAngle =
+      Math.hypot(player.vx, player.vy) > 14
+        ? Math.atan2(player.vy, player.vx)
+        : player.facing >= 0
+          ? 0
+          : Math.PI;
+    g.rotate(pAngle);
+    g.fillStyle = "#ffffff";
+    g.strokeStyle = rgba(primary, 0.96);
+    g.lineWidth = 4;
+    g.beginPath();
+    g.moveTo(22, 0);
+    g.lineTo(-16, -13);
+    g.lineTo(-8, 0);
+    g.lineTo(-16, 13);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.restore();
+
+    g.restore();
+
+    // 7. Crisp blueprint corner registration brackets & micro annotations
+    g.strokeStyle = rgba(primary, 0.72);
+    g.lineWidth = 2;
+    const cLen = 14;
+    g.beginPath();
+    g.moveTo(8, 8 + cLen); g.lineTo(8, 8); g.lineTo(8 + cLen, 8);
+    g.moveTo(BP_W - 8 - cLen, 8); g.lineTo(BP_W - 8, 8); g.lineTo(BP_W - 8, 8 + cLen);
+    g.moveTo(8, BP_H - 8 - cLen); g.lineTo(8, BP_H - 8); g.lineTo(8 + cLen, BP_H - 8);
+    g.moveTo(BP_W - 8 - cLen, BP_H - 8); g.lineTo(BP_W - 8, BP_H - 8); g.lineTo(BP_W - 8, BP_H - 8 - cLen);
+    g.stroke();
+
+    g.font = "600 13px 'Segoe UI', system-ui, sans-serif";
+    g.fillStyle = rgba(activeMood.causticColor, 0.78);
+    g.fillText(`R ${panto.ratio.toFixed(2)}×`, 18, 28);
+    g.textAlign = "right";
+    g.fillText(`DIV ${Math.round(player.x)}, ${Math.round(player.y)}`, BP_W - 18, BP_H - 16);
+    g.textAlign = "left";
+
+    if (bpLinksEl) {
+      bpLinksEl.textContent = panto.visible ? `LINKS 19 · ${panto.mode.toUpperCase()}` : "LINKS OFF";
+    }
+  }
+
+  function toggleBlueprint() {
+    if (!bpCard || !btnBpToggle) return;
+    const collapsed = bpCard.classList.toggle("is-collapsed");
+    btnBpToggle.setAttribute("aria-expanded", String(!collapsed));
+  }
+  btnBpToggle?.addEventListener("click", toggleBlueprint);
+
+  // Clicking on the miniature blueprint navigates the diver (or moves Master node in Manual mode)
+  bpCanvas?.addEventListener("pointerdown", (e) => {
+    const rect = bpCanvas.getBoundingClientRect();
+    const wx = clamp(((e.clientX - rect.left) / rect.width) * WORLD_W, 180, WORLD_W - 180);
+    const wy = clamp(((e.clientY - rect.top) / rect.height) * WORLD_H, 90, 740);
+    if (panto.mode === "manual") {
+      panto.nodes.center.tx = clamp(wx, 420, 1180);
+      panto.nodes.center.ty = clamp(wy, 200, 665);
+    } else {
+      player.targetX = wx;
+      player.targetY = wy;
+      player.targetRingAlpha = 1.0;
+    }
+    spawnPulse(wx, wy, 0.85);
+    playPulseChime(wx / WORLD_W);
+  });
 
   let paused = false;
   let simTime = 0;
@@ -3980,6 +4394,7 @@
     // 12. Marine snow, bioluminescent spores, bubbles & click pulses
     renderAtmosphere(simTime, pointer.x, pointer.y);
 
+
     // 13. Subtle painterly grain overlay
     if (!grainPattern) grainPattern = ctx.createPattern(grainCanvas, "repeat");
     if (grainPattern) {
@@ -3989,8 +4404,8 @@
       ctx.fillRect(-160, -100, WORLD_W + 320, WORLD_H + 200);
       ctx.restore();
     }
-
     ctx.restore();
+    renderBlueprint(simTime);
   }
 
   function loop(ts) {
@@ -4307,6 +4722,8 @@
       togglePantoPanel();
     } else if (k === "n" || code === "KeyN") {
       togglePantoVisibility();
+    } else if (k === "b" || code === "KeyB") {
+      toggleBlueprint();
     }
   });
 

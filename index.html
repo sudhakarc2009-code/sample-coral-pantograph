@@ -162,6 +162,42 @@
           </div>
         </div>
       </aside>
+      <!-- Miniature Geometric Blueprint (live schematic mirroring ruins, diver & pantograph) -->
+      <aside class="blueprint-card" id="blueprint-card" aria-label="Miniature geometric blueprint">
+        <div class="bp-header">
+          <button
+            type="button"
+            class="bp-toggle"
+            id="btn-bp-toggle"
+            aria-expanded="true"
+            aria-controls="bp-body"
+            title="Collapse or expand blueprint (B)"
+          >
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <line x1="3" y1="10" x2="21" y2="10" />
+              <line x1="9" y1="4" x2="9" y2="20" />
+              <circle cx="15" cy="15" r="2.2" />
+            </svg>
+            <span>Blueprint · Fig. 04</span>
+            <span class="bp-chevron" aria-hidden="true">▾</span>
+          </button>
+        </div>
+        <div class="bp-body" id="bp-body">
+          <div class="bp-frame">
+            <canvas
+              id="blueprint-canvas"
+              width="448"
+              height="252"
+              title="Click blueprint to navigate diver or move master node in Manual mode"
+            ></canvas>
+          </div>
+          <div class="bp-meta" id="bp-meta">
+            <span>SCALE 1:7.2</span>
+            <span id="bp-links">LINKS 19 · NODES 3</span>
+          </div>
+        </div>
+      </aside>
     </main>
 
     <script src="scene.js"></script>
