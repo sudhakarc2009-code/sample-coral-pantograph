@@ -2837,6 +2837,24 @@
 
   const keys = new Set();
   const keyCodes = new Set();
+  const btnStealth = document.getElementById("btn-stealth");
+  let stealthToggle = false;
+
+  function isStealthActive() {
+    return (
+      stealthToggle ||
+      keys.has("control") ||
+      keyCodes.has("ControlLeft") ||
+      keyCodes.has("ControlRight")
+    );
+  }
+
+  function toggleStealth() {
+    stealthToggle = !stealthToggle;
+    btnStealth?.classList.toggle("is-on", stealthToggle);
+    btnStealth?.setAttribute("aria-pressed", String(stealthToggle));
+  }
+  btnStealth?.addEventListener("click", toggleStealth);
   const keycapEls = {
     up: document.querySelector('kbd[data-dir="up"]'),
     down: document.querySelector('kbd[data-dir="down"]'),
@@ -3017,29 +3035,57 @@
 
   const detectionEvents = [];
   let lastMechEmit = 0;
+  let soundLevel = 0; // 0..1 continuous underwater noise level
+  const soundBarFill = document.getElementById("sound-bar-fill");
+  const soundLevelVal = document.getElementById("sound-level-val");
 
   function emitDetection(kind, label, x, y, radius = 380, strength = 0.8, throttleMs = 0) {
     const now = performance.now();
     if (throttleMs > 0 && now - lastMechEmit < throttleMs) return;
     if (throttleMs > 0) lastMechEmit = now;
 
+    // Spike ambient underwater sound level (mechanical interactions weigh heavier; stealth muffles noise)
+    const stealthMult = typeof isStealthActive === "function" && isStealthActive() ? 0.35 : 1.0;
+    const effStrength = strength * stealthMult;
+    const effRadius = radius * (stealthMult < 1 ? 0.55 : 1.0);
+    const spike = kind === "MECH" ? effStrength * 0.44 : effStrength * 0.3;
+    soundLevel = clamp(soundLevel + spike, 0, 1);
+
     detectionEvents.push({
       kind,       // "PLAYER" | "MECH"
-      label,      // e.g. "DASH", "SONAR PULSE", "HUB DRAG", "RATIO SHIFT"
+      label: stealthMult < 1 ? `${label} (QUIET)` : label,
       x,
       y,
-      radius,
-      strength,
+      radius: effRadius,
+      strength: effStrength,
       age: 0,
       maxAge: 2.6,
     });
     if (detectionEvents.length > 10) detectionEvents.shift();
 
     // Forward disturbance straight to the sound-sensitive underwater sentries
-    notifySentriesOfSound(x, y, radius, strength);
+    notifySentriesOfSound(x, y, effRadius, effStrength);
   }
 
   function updateDetectionSystem(dt) {
+    // Gentle continuous swim hum if moving quickly (suppressed in Stealth mode)
+    const pSpd = Math.hypot(player.vx, player.vy);
+    const stealthOn = typeof isStealthActive === "function" && isStealthActive();
+    if (pSpd > 140 && !stealthOn) {
+      soundLevel = clamp(soundLevel + ((pSpd - 140) / 360) * dt * 0.28, 0, 1);
+    }
+    // Smooth exponential decay back to calm underwater silence
+    soundLevel = Math.max(0, soundLevel - dt * (stealthOn ? 0.26 : 0.19));
+
+    if (soundBarFill && soundLevelVal) {
+      const pct = Math.round(soundLevel * 100);
+      const status = pct >= 70 ? "LOUD" : pct >= 32 ? "ACTIVE" : "QUIET";
+      soundBarFill.style.width = `${pct}%`;
+      soundBarFill.classList.toggle("is-loud", pct >= 70);
+      soundBarFill.classList.toggle("is-active", pct >= 32 && pct < 70);
+      soundLevelVal.textContent = `${pct}% · ${status}`;
+    }
+
     for (let i = detectionEvents.length - 1; i >= 0; i--) {
       detectionEvents[i].age += dt;
       if (detectionEvents[i].age >= detectionEvents[i].maxAge) {
@@ -3371,6 +3417,475 @@
     ctx.restore();
   }
 
+  // =========================================================================
+  // CALCIFYING TIDE BARRIERS (Periodic Pathway Gates)
+  // =========================================================================
+
+  const tideBarriers = [
+    { id: 0, x: 565, yTop: 350, yBot: 575, width: 34, cycle: 18, phase: 0, calc: 0, state: "open", prevState: "open", sealFlash: 0, siltTimer: 0, warning: 0 },
+    { id: 1, x: 800, yTop: 455, yBot: 680, width: 38, cycle: 22, phase: 6.5, calc: 0, state: "open", prevState: "open", sealFlash: 0, siltTimer: 0, warning: 0 },
+    { id: 2, x: 1035, yTop: 345, yBot: 570, width: 34, cycle: 20, phase: 13, calc: 0, state: "open", prevState: "open", sealFlash: 0, siltTimer: 0, warning: 0 },
+  ];
+
+  function easeInOutCubic(t) {
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  }
+
+  // =========================================================================
+  // SPRITE-BASED COLLISION DETECTION (Player, Sentries, Barriers, Mech & Walls)
+  // =========================================================================
+
+  const PLAYER_RADIUS = 18;
+  const SENTRY_RADIUS = 18;
+  const collisionPings = [];
+
+  // Solid environmental stone pylon & ledge obstacle hitboxes (matching painted masonry)
+  const envObstacles = [
+    { x: 595, y: 250, w: 83, h: 430, kind: "pylon" },   // Left sanctuary pylon
+    { x: 922, y: 240, w: 86, h: 440, kind: "pylon" },   // Right sanctuary pylon
+    { x: 560, y: 690, w: 480, h: 90, kind: "steps" },   // Lower sanctuary terrace floor
+  ];
+
+  function addCollisionPing(x, y, rgb) {
+    if (collisionPings.length > 10) collisionPings.shift();
+    collisionPings.push({ x, y, rgb, age: 0, maxAge: 0.45 });
+  }
+
+  function resolveCircleVsRect(entity, radius, rect, bounce = 0.25) {
+    const closestX = clamp(entity.x, rect.x, rect.x + rect.w);
+    const closestY = clamp(entity.y, rect.y, rect.y + rect.h);
+    const dx = entity.x - closestX;
+    const dy = entity.y - closestY;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= radius * radius) return null;
+    const dist = Math.sqrt(d2) || 0.001;
+    const nx = dx / dist;
+    const ny = dy / dist;
+    const overlap = radius - dist;
+    entity.x += nx * overlap;
+    entity.y += ny * overlap;
+    const vn = entity.vx * nx + entity.vy * ny;
+    if (vn < 0) {
+      entity.vx -= (1 + bounce) * vn * nx;
+      entity.vy -= (1 + bounce) * vn * ny;
+    }
+    return { x: closestX, y: closestY };
+  }
+
+  function resolveCollisions(dt) {
+    // Update subtle collision flash ripples
+    for (let i = collisionPings.length - 1; i >= 0; i--) {
+      collisionPings[i].age += dt;
+      if (collisionPings[i].age >= collisionPings[i].maxAge) collisionPings.splice(i, 1);
+    }
+
+    // 1. Player vs Environmental stone obstacles (pylons & terrace floor)
+    for (const rect of envObstacles) {
+      const hit = resolveCircleVsRect(player, PLAYER_RADIUS, rect, 0.2);
+      if (hit && Math.hypot(player.vx, player.vy) > 95) {
+        addCollisionPing(hit.x, hit.y, [120, 210, 245]);
+      }
+    }
+
+    // 2. Player vs Mechanical pantograph hub nodes (when visible & not in Trace Pad)
+    if (panto.visible && !tracer.active) {
+      const hubSpecs = [
+        { key: "left", r: 15 },
+        { key: "center", r: 19 },
+        { key: "right", r: 15 },
+      ];
+      for (const h of hubSpecs) {
+        const node = panto.nodes[h.key];
+        const dx = player.x - node.x;
+        const dy = player.y - node.y;
+        const minDist = PLAYER_RADIUS + h.r;
+        const dist = Math.hypot(dx, dy) || 0.001;
+        if (dist < minDist) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          player.x = node.x + nx * minDist;
+          player.y = node.y + ny * minDist;
+          const impactSpd = Math.hypot(player.vx, player.vy);
+          player.vx += nx * 42;
+          player.vy += ny * 42;
+          addCollisionPing(node.x + nx * h.r, node.y + ny * h.r, [255, 198, 92]);
+          if (impactSpd > 85) {
+            emitDetection("MECH", "HUB BUMP", node.x, node.y, 400, 0.72, 420);
+          }
+        }
+      }
+    }
+
+    // 3. Sentries vs Calcifying Tide Barriers (deflect cleanly when sealed)
+    for (const tb of tideBarriers) {
+      if (tb.calc < 0.74) continue;
+      const barrierRect = {
+        x: tb.x - tb.width * 0.5,
+        y: tb.yTop,
+        w: tb.width,
+        h: tb.yBot - tb.yTop,
+      };
+      for (const s of sentries) {
+        resolveCircleVsRect(s, SENTRY_RADIUS, barrierRect, 0.4);
+      }
+    }
+
+    // 4. Player vs Sentries (sprite-to-sprite knockback & alert trigger)
+    for (const s of sentries) {
+      const dx = player.x - s.x;
+      const dy = player.y - s.y;
+      const minDist = PLAYER_RADIUS + SENTRY_RADIUS;
+      const dist = Math.hypot(dx, dy) || 0.001;
+      if (dist < minDist) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const overlap = minDist - dist;
+        player.x += nx * overlap * 0.75;
+        player.y += ny * overlap * 0.75;
+        s.x -= nx * overlap * 0.25;
+        s.y -= ny * overlap * 0.25;
+        player.vx = nx * 165;
+        player.vy = ny * 145;
+        s.state = "alert";
+        s.stateTimer = 4.2;
+        s.investigateX = player.x;
+        s.investigateY = player.y;
+        addCollisionPing(s.x + nx * SENTRY_RADIUS, s.y + ny * SENTRY_RADIUS, [255, 84, 138]);
+        emitDetection("PLAYER", "CONTACT", s.x, s.y, 480, 1.1, 350);
+      }
+    }
+  }
+
+  // =========================================================================
+  // MECHANICAL SWITCHES (Activate Pantograph Components & Blueprint Links)
+  // =========================================================================
+
+  const mechSwitches = [
+    { id: 0, key: "left", label: "L-RELAY", x: 432, y: 506, active: false, lever: 0, rgb: [32, 240, 255], targetNode: "left", flash: 0 },
+    { id: 1, key: "top", label: "APEX-KEY", x: 800, y: 298, active: false, lever: 0, rgb: [255, 198, 92], targetNode: "center", flash: 0 },
+    { id: 2, key: "right", label: "R-RELAY", x: 1168, y: 472, active: false, lever: 0, rgb: [192, 92, 255], targetNode: "right", flash: 0 },
+  ];
+
+  function toggleMechSwitch(sw) {
+    sw.active = !sw.active;
+    sw.flash = 1.0;
+    addCollisionPing(sw.x, sw.y, sw.rgb);
+    emitDetection("MECH", sw.active ? `${sw.label} ON` : `${sw.label} OFF`, sw.x, sw.y, 420, 0.72);
+    playPulseChime(sw.active ? 0.65 + sw.id * 0.1 : 0.35);
+    if (sw.active) {
+      spawnPulse(sw.x, sw.y, 0.62);
+    }
+  }
+
+  function updateMechSwitches(dt) {
+    for (const sw of mechSwitches) {
+      sw.lever = lerp(sw.lever, sw.active ? 1 : 0, 1 - Math.exp(-dt * 8.5));
+      sw.flash = Math.max(0, sw.flash - dt * 1.4);
+
+      // Auto-activate when the player swims right up to an inactive switch
+      if (!sw.active && Math.hypot(player.x - sw.x, player.y - sw.y) < 58) {
+        toggleMechSwitch(sw);
+      }
+    }
+  }
+
+  function getMechSwitchAt(wx, wy) {
+    const px = pointer.x * 0.64;
+    const py = pointer.y * 0.48;
+    for (const sw of mechSwitches) {
+      if (Math.hypot(wx - (sw.x + px), wy - (sw.y + py)) <= 30) {
+        return sw;
+      }
+    }
+    return null;
+  }
+
+  function renderMechSwitches(time, px, py) {
+    ctx.save();
+    ctx.translate(px, py);
+
+    for (const sw of mechSwitches) {
+      const col = sw.active ? sw.rgb : [92, 134, 162];
+      const glowA = sw.active ? 0.36 + 0.16 * Math.sin(time * 2.8 + sw.id) + sw.flash * 0.4 : 0.12;
+      const target = panto.nodes[sw.targetNode];
+
+      // Luminous power conduit cable linking active switch to its pantograph hub
+      if (panto.visible && target) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.strokeStyle = rgba(col, sw.active ? 0.48 + sw.flash * 0.4 : 0.14);
+        ctx.lineWidth = sw.active ? 2.2 : 1.2;
+        ctx.setLineDash(sw.active ? [10, 6] : [5, 9]);
+        ctx.beginPath();
+        ctx.moveTo(sw.x, sw.y);
+        ctx.quadraticCurveTo(
+          (sw.x + target.x) * 0.5,
+          Math.min(sw.y, target.y) - 34,
+          target.x,
+          target.y
+        );
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      drawGlow(ctx, sw.x, sw.y, sw.active ? 54 : 30, col, glowA * activeMood.glowBoost);
+
+      ctx.save();
+      ctx.translate(sw.x, sw.y);
+
+      // Bronze-slate switch housing plate
+      ctx.fillStyle = "rgb(20, 42, 66)";
+      ctx.strokeStyle = rgba(col, sw.active ? 0.92 : 0.55);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 17, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Articulated pivoting toggle lever
+      const leverAng = lerp(-0.62, 0.62, sw.lever);
+      ctx.save();
+      ctx.rotate(leverAng);
+      ctx.strokeStyle = rgba(lerpRGB(col, [255, 255, 255], sw.active ? 0.45 : 0.1), 0.95);
+      ctx.lineWidth = 4.2;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(0, 6);
+      ctx.lineTo(0, -14);
+      ctx.stroke();
+      ctx.fillStyle = rgba(sw.active ? [235, 255, 255] : col, 0.95);
+      ctx.beginPath();
+      ctx.arc(0, -15, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Tiny crisp switch label
+      ctx.font = "600 9px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = rgba(sw.active ? lerpRGB(col, [255, 255, 255], 0.4) : [164, 212, 236], 0.88);
+      ctx.fillText(sw.active ? `${sw.label} · ON` : sw.label, 0, 29);
+
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  function renderCollisionPings(px, py) {
+    if (collisionPings.length === 0) return;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.globalCompositeOperation = "lighter";
+    for (const cp of collisionPings) {
+      const k = 1 - cp.age / cp.maxAge;
+      ctx.strokeStyle = rgba(cp.rgb, k * 0.85);
+      ctx.lineWidth = 2.0 * k;
+      ctx.beginPath();
+      ctx.arc(cp.x, cp.y, 6 + (1 - k) * 20, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function updateTideBarriers(dt, time) {
+    for (const tb of tideBarriers) {
+      const u = ((time + tb.phase) % tb.cycle) / tb.cycle;
+      let target = 0;
+      let dissolving = false;
+      tb.warning = 0;
+
+      if (u < 0.24) {
+        target = 0; // open tide
+      } else if (u < 0.32) {
+        target = 0;
+        tb.warning = (u - 0.24) / 0.08; // gentle pre-close shimmer
+      } else if (u < 0.5) {
+        target = easeInOutCubic((u - 0.32) / 0.18); // silky closing animation
+      } else if (u < 0.76) {
+        target = 1; // sealed solid
+      } else if (u < 0.94) {
+        target = 1 - easeInOutCubic((u - 0.76) / 0.18); // silky dissolving/opening animation
+        dissolving = true;
+      } else {
+        target = 0;
+      }
+
+      tb.prevState = tb.state;
+      tb.calc = lerp(tb.calc, target, 1 - Math.exp(-dt * 5.2));
+      tb.state = tb.calc >= 0.76 ? "sealed" : tb.calc >= 0.14 ? (dissolving ? "dissolving" : "forming") : "open";
+      tb.sealFlash = Math.max(0, tb.sealFlash - dt * 1.45);
+
+      // Trigger crystalline flash ring the moment shards lock together
+      if (tb.state === "sealed" && tb.prevState !== "sealed") {
+        tb.sealFlash = 1.0;
+      }
+
+      // Emit drifting mineral silt particles while closing or dissolving
+      if (tb.state === "dissolving" || tb.state === "forming") {
+        tb.siltTimer -= dt;
+        if (tb.siltTimer <= 0) {
+          tb.siltTimer = tb.state === "dissolving" ? 0.07 : 0.14;
+          const spanH = tb.yBot - tb.yTop;
+          const py = tb.yTop + Math.random() * spanH;
+          burstSpores.push({
+            x: tb.x + (Math.random() - 0.5) * tb.width * 1.1,
+            y: py,
+            vx: (Math.random() - 0.5) * (tb.state === "dissolving" ? 58 : 24),
+            vy: -(18 + Math.random() * 34),
+            r: 1.5 + Math.random() * 2.4,
+            life: 0,
+            maxLife: 0.9 + Math.random() * 0.75,
+            paletteIdx: 0,
+            rgb: tb.state === "dissolving" ? [178, 250, 255] : [78, 218, 255],
+          });
+        }
+      }
+
+      // Soft physical barrier collision when heavily calcified
+      if (tb.calc >= 0.74) {
+        const halfW = tb.width * 0.5 + 16;
+        if (player.y >= tb.yTop && player.y <= tb.yBot && Math.abs(player.x - tb.x) < halfW) {
+          const pushDir = player.x < tb.x ? -1 : 1;
+          player.x = tb.x + pushDir * halfW;
+          if (Math.sign(player.vx) !== pushDir) player.vx = pushDir * 60;
+        }
+      }
+    }
+  }
+
+  function renderTideBarriers(time, px, py) {
+    ctx.save();
+    ctx.translate(px, py);
+
+    for (const tb of tideBarriers) {
+      const spanH = tb.yBot - tb.yTop;
+      const halfSpan = spanH * 0.5;
+      const growH = halfSpan * tb.calc;
+      const isDissolving = tb.state === "dissolving";
+      const col = tb.state === "sealed" ? [196, 250, 255] : isDissolving ? [120, 255, 224] : [78, 224, 245];
+      const veinCol = tb.state === "sealed" ? [32, 240, 255] : isDissolving ? [52, 245, 192] : [58, 178, 255];
+
+      // Subtle guide mist line showing where the tide barrier forms (shimmers before closing)
+      ctx.save();
+      const warnAlpha = tb.warning > 0 ? (0.25 + 0.45 * Math.abs(Math.sin(time * 9))) * tb.warning : 0;
+      ctx.strokeStyle = rgba(tb.warning > 0 ? [255, 198, 92] : col, 0.14 + tb.calc * 0.24 + warnAlpha);
+      ctx.lineWidth = tb.warning > 0 ? 2.2 : 1.4;
+      ctx.setLineDash([6, 8]);
+      ctx.beginPath();
+      ctx.moveTo(tb.x, tb.yTop);
+      ctx.lineTo(tb.x, tb.yBot);
+      ctx.stroke();
+      ctx.restore();
+
+      if (tb.calc > 0.03) {
+        const pulseGlow = 0.78 + 0.22 * Math.sin(time * 3.4 + tb.id);
+        drawGlow(ctx, tb.x, tb.yTop + halfSpan, 52 + tb.calc * 42, veinCol, tb.calc * 0.34 * pulseGlow * activeMood.glowBoost);
+
+        // Draw smooth crystalline calcified column growing downward from top & upward from bottom
+        const drawShardHalf = (anchorY, dir) => {
+          const tipY = anchorY + dir * growH;
+          const hw = tb.width * (0.38 + tb.calc * 0.26);
+          const alpha = clamp(tb.calc * 1.05, 0, 0.96);
+          const grad = ctx.createLinearGradient(tb.x - hw, anchorY, tb.x + hw, anchorY);
+          grad.addColorStop(0, rgba([124, 198, 224], 0.8 * alpha));
+          grad.addColorStop(0.5, rgba(isDissolving ? [210, 255, 245] : [232, 250, 255], 0.92 * alpha));
+          grad.addColorStop(1, rgba([110, 182, 212], 0.8 * alpha));
+
+          ctx.fillStyle = grad;
+          ctx.strokeStyle = rgba(veinCol, 0.78 * alpha);
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(tb.x - hw, anchorY);
+          ctx.lineTo(tb.x - hw * 0.74, anchorY + dir * (growH * 0.52));
+          ctx.lineTo(tb.x - hw * 0.22, tipY - dir * 8);
+          ctx.lineTo(tb.x, tipY);
+          ctx.lineTo(tb.x + hw * 0.28, tipY - dir * 10);
+          ctx.lineTo(tb.x + hw * 0.78, anchorY + dir * (growH * 0.48));
+          ctx.lineTo(tb.x + hw, anchorY);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Luminous inner mineral fracture vein pulsing smoothly
+          ctx.strokeStyle = rgba([235, 255, 255], (0.55 + 0.3 * pulseGlow) * alpha);
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(tb.x, anchorY);
+          ctx.lineTo(tb.x + Math.sin(time * 2.2 + tb.id) * 3.5, anchorY + dir * (growH * 0.55));
+          ctx.lineTo(tb.x, tipY);
+          ctx.stroke();
+        };
+
+        drawShardHalf(tb.yTop, 1);
+        drawShardHalf(tb.yBot, -1);
+
+        // Glowing seal flare & expanding crystalline lock ring at midpoint
+        if (tb.state === "sealed") {
+          drawGlow(ctx, tb.x, tb.yTop + halfSpan, 48, [180, 252, 255], 0.42 + Math.sin(time * 4 + tb.id) * 0.14);
+        }
+        if (tb.sealFlash > 0.02) {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          const fr = 14 + (1 - tb.sealFlash) * 78;
+          ctx.strokeStyle = rgba([188, 252, 255], tb.sealFlash * 0.85);
+          ctx.lineWidth = 3.2 * tb.sealFlash;
+          ctx.beginPath();
+          ctx.arc(tb.x, tb.yTop + halfSpan, fr, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Timed tide-cycle countdown ring & phase readout at the barrier crown
+      const u = ((time + tb.phase) % tb.cycle) / tb.cycle;
+      let secsLeft = 0;
+      let labelText = "OPEN";
+      let ringCol = [52, 245, 162];
+      if (u < 0.24) {
+        secsLeft = (0.32 - u) * tb.cycle;
+        labelText = `OPEN ${Math.ceil(secsLeft)}s`;
+        ringCol = [52, 245, 162];
+      } else if (u < 0.32) {
+        secsLeft = (0.32 - u) * tb.cycle;
+        labelText = `WARN ${Math.ceil(secsLeft)}s`;
+        ringCol = [255, 198, 92];
+      } else if (u < 0.5) {
+        secsLeft = (0.5 - u) * tb.cycle;
+        labelText = `CLOSING ${Math.ceil(secsLeft)}s`;
+        ringCol = [255, 138, 108];
+      } else if (u < 0.76) {
+        secsLeft = (0.76 - u) * tb.cycle;
+        labelText = `SEAL ${Math.ceil(secsLeft)}s`;
+        ringCol = [255, 102, 138];
+      } else {
+        secsLeft = (1 - u) * tb.cycle;
+        labelText = `OPENING ${Math.ceil(secsLeft)}s`;
+        ringCol = [64, 232, 255];
+      }
+
+      ctx.save();
+      ctx.translate(tb.x, tb.yTop - 12);
+      ctx.strokeStyle = "rgba(120, 210, 240, 0.24)";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 8, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = rgba(ringCol, 0.94);
+      ctx.beginPath();
+      ctx.arc(0, 0, 8, -Math.PI * 0.5, -Math.PI * 0.5 + u * Math.PI * 2);
+      ctx.stroke();
+
+      ctx.font = "600 9.5px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = rgba(lerpRGB(ringCol, [255, 255, 255], 0.35), 0.92);
+      ctx.fillText(labelText, 0, -13);
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
   // Interactive coral structures along the reef that bloom & glow when the player approaches
   const reactiveCorals = [
     { x: 486, y: 506, size: 32, kind: "lotus", activation: 0, phase: 0.4, sparkTimer: 0, rgb: [58, 134, 255], rimRgb: [130, 210, 255] },     // Blue
@@ -3597,19 +4112,19 @@
       }
     }
 
-    const thrust = player.dashTimer > 0 ? 115 : 820;
+    const thrust = player.dashTimer > 0 ? 115 : isStealthActive() ? 420 : 820;
     player.vx += ix * thrust * dt;
     player.vy += iy * thrust * dt;
 
     // Quadratic-feel water drag for silky glide
-    const drag = player.dashTimer > 0 ? 1.85 : 3.25;
+    const drag = player.dashTimer > 0 ? 1.85 : isStealthActive() ? 4.2 : 3.25;
     const damp = Math.exp(-drag * dt);
     player.vx *= damp;
     player.vy *= damp;
 
     // Soft speed limit when not dashing
     const spd = Math.hypot(player.vx, player.vy);
-    const maxSpd = player.dashTimer > 0 ? 540 : 285;
+    const maxSpd = player.dashTimer > 0 ? 540 : isStealthActive() ? 128 : 285;
     if (spd > maxSpd) {
       player.vx = (player.vx / spd) * maxSpd;
       player.vy = (player.vy / spd) * maxSpd;
@@ -3834,7 +4349,18 @@
     ctx.restore();
 
     // 2. Soft ambient glow halo around diver for crisp silhouette readability
-    drawGlow(ctx, drawX, drawY - 4, 88 + speedNorm * 28, trim, (0.24 + player.pulsePose * 0.35) * activeMood.glowBoost);
+    const stealthGlow = isStealthActive() ? 0.52 : 1.0;
+    drawGlow(ctx, drawX, drawY - 4, 88 + speedNorm * 28, trim, (0.24 + player.pulsePose * 0.35) * activeMood.glowBoost * stealthGlow);
+    if (isStealthActive()) {
+      ctx.save();
+      ctx.strokeStyle = rgba([52, 245, 162], 0.55);
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([5, 6]);
+      ctx.beginPath();
+      ctx.arc(drawX, drawY - 2, 34 + Math.sin(time * 2.5) * 2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // 3. Articulated deep-sea explorer body
     ctx.save();
@@ -5646,6 +6172,9 @@
       updateReactiveCorals(motionDt, simTime);
       updateDetectionSystem(motionDt);
       updateSentries(motionDt, simTime);
+      updateTideBarriers(motionDt, simTime);
+      resolveCollisions(motionDt);
+      updateMechSwitches(motionDt);
       updatePantograph(motionDt, simTime);
       updateFish(motionDt, simTime);
       updateAtmosphere(motionDt, simTime);
@@ -5770,6 +6299,15 @@
     // 8b4. Live detection pings & sentry lock-on tracking vectors
     renderDetectionSystem(simTime, pointer.x * 0.64, pointer.y * 0.48);
 
+    // 8b5. Periodic calcifying tide barriers blocking key underwater pathways
+    renderTideBarriers(simTime, pointer.x * 0.64, pointer.y * 0.48);
+
+    // 8b6. Subtle sprite collision contact ripples
+    renderCollisionPings(pointer.x * 0.64, pointer.y * 0.48);
+
+    // 8b7. Interactive mechanical switches unlocking pantograph & blueprint connections
+    renderMechSwitches(simTime, pointer.x * 0.64, pointer.y * 0.48);
+
     // 8c. Interactive submerged pantograph network (arms, scissor bridges & tracking hubs)
     renderPantograph(simTime, pointer.x, pointer.y);
 
@@ -5886,6 +6424,11 @@
 
   canvas.addEventListener("pointerdown", (e) => {
     const w = screenToWorld(e.clientX, e.clientY);
+    const hitSwitch = getMechSwitchAt(w.x, w.y);
+    if (hitSwitch) {
+      toggleMechSwitch(hitSwitch);
+      return;
+    }
     const hitNode = getPantographNodeAt(w.x, w.y);
     if (hitNode) {
       // Begin dragging this pantograph connecting hub node
@@ -6143,6 +6686,8 @@
       toggleTraceMode();
     } else if (k === "c" || code === "KeyC") {
       clearTraces();
+    } else if (k === "x" || code === "KeyX") {
+      toggleStealth();
     }
   });
 

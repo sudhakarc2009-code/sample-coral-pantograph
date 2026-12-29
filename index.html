@@ -153,12 +153,23 @@
           <div class="panto-actions">
             <button type="button" class="panto-chip is-on" id="btn-panto-trace" aria-pressed="true">Trace</button>
             <button type="button" class="panto-chip is-on" id="btn-panto-vis" aria-pressed="true" title="Show or hide network (N)">Visible</button>
+            <button type="button" class="panto-chip" id="btn-stealth" aria-pressed="false" title="Careful quiet movement & silent blueprint tuning (X / hold Ctrl)">Stealth</button>
             <button type="button" class="panto-chip" id="btn-panto-reset" title="Reset tracking nodes">Reset</button>
           </div>
 
           <div class="panto-readout" id="panto-readout">
             <span>HUB 800, 448</span>
             <span>DRAG NODES</span>
+          </div>
+
+          <div class="sound-meter" id="sound-meter" aria-label="Underwater sound level">
+            <div class="sound-meter-head">
+              <span>Sound Level</span>
+              <output id="sound-level-val">0% · QUIET</output>
+            </div>
+            <div class="sound-bar-track">
+              <div class="sound-bar-fill" id="sound-bar-fill"></div>
+            </div>
           </div>
         </div>
       </aside>
