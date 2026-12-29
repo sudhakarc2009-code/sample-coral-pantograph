@@ -2906,17 +2906,27 @@
   // SOUND-SENSITIVE UNDERWATER SENTRIES (Central Walkway Patrol)
   // =========================================================================
 
+  // 3 sound-sensitive sentries with distinct continuous patrol paths
   const sentries = [
     {
       id: 0,
+      pathType: "sweep", // horizontal central walkway sweep
       x: 635,
       y: 652,
       vx: 44,
-      patrolMinX: 525,
-      patrolMaxX: 825,
-      baseY: 652,
-      speed: 44,
+      vy: 0,
+      cx: 675,
+      cy: 652,
+      rx: 155,
+      ry: 16,
+      pathSpeed: 0.48,
+      pathT: 0.2,
       facing: 1,
+      tilt: 0,
+      finPhase: 0,
+      coreRot: 0,
+      bubbleTimer: 0,
+      tail: Array.from({ length: 4 }, (_, i) => ({ x: 635 - i * 8, y: 652 })),
       state: "patrol", // "patrol" | "curious" | "alert"
       alertLevel: 0,
       stateTimer: 0,
@@ -2927,23 +2937,79 @@
     },
     {
       id: 1,
+      pathType: "orbit", // continuous elliptical archway patrol
+      x: 800,
+      y: 438,
+      vx: 42,
+      vy: 0,
+      cx: 800,
+      cy: 518,
+      rx: 185,
+      ry: 78,
+      pathSpeed: 0.36,
+      pathT: 1.5,
+      facing: 1,
+      tilt: 0,
+      finPhase: 1.8,
+      coreRot: 0.9,
+      bubbleTimer: 0,
+      tail: Array.from({ length: 4 }, (_, i) => ({ x: 800 - i * 8, y: 438 })),
+      state: "patrol",
+      alertLevel: 0,
+      stateTimer: 0,
+      investigateX: 800,
+      investigateY: 438,
+      phase: 2.2,
+      eyeAngle: 0,
+    },
+    {
+      id: 2,
+      pathType: "figure8", // continuous diagonal figure-8 along right walkway
       x: 965,
-      y: 642,
+      y: 625,
       vx: -40,
-      patrolMinX: 775,
-      patrolMaxX: 1085,
-      baseY: 642,
-      speed: 40,
+      vy: 0,
+      cx: 968,
+      cy: 624,
+      rx: 122,
+      ry: 46,
+      pathSpeed: 0.42,
+      pathT: 3.1,
       facing: -1,
+      tilt: 0,
+      finPhase: 3.4,
+      coreRot: 2.1,
+      bubbleTimer: 0,
+      tail: Array.from({ length: 4 }, (_, i) => ({ x: 965 + i * 8, y: 625 })),
       state: "patrol",
       alertLevel: 0,
       stateTimer: 0,
       investigateX: 965,
-      investigateY: 642,
-      phase: 2.8,
+      investigateY: 625,
+      phase: 4.1,
       eyeAngle: Math.PI,
     },
   ];
+
+  function sampleSentryPath(s) {
+    if (s.pathType === "sweep") {
+      return {
+        x: s.cx + Math.sin(s.pathT) * s.rx,
+        y: s.cy + Math.sin(s.pathT * 2) * s.ry,
+      };
+    }
+    if (s.pathType === "orbit") {
+      return {
+        x: s.cx + Math.cos(s.pathT) * s.rx,
+        y: s.cy + Math.sin(s.pathT) * s.ry,
+      };
+    }
+    // figure8 (lemniscate curve)
+    return {
+      x: s.cx + Math.sin(s.pathT) * s.rx,
+      y: s.cy + Math.sin(s.pathT * 2) * s.ry,
+    };
+  }
 
   function notifySentriesOfSound(wx, wy, radius = 420, strength = 1.0) {
     for (const s of sentries) {
@@ -2951,7 +3017,7 @@
       if (dist <= radius) {
         const loudness = clamp((1 - dist / radius) * strength, 0, 1.4);
         s.investigateX = clamp(wx, 480, 1120);
-        s.investigateY = clamp(wy, 540, 715);
+        s.investigateY = clamp(wy, 410, 710);
         s.alertLevel = clamp(s.alertLevel + loudness * 0.85, 0, 1);
         if (s.alertLevel >= 0.62 || (loudness > 0.72 && dist < 240)) {
           s.state = "alert";
@@ -2973,7 +3039,7 @@
         notifySentriesOfSound(player.x, player.y, 340, 0.9);
       } else if (pSpd > 195 && pDist < 210) {
         s.investigateX = clamp(player.x, 480, 1120);
-        s.investigateY = clamp(player.y, 540, 715);
+        s.investigateY = clamp(player.y, 410, 710);
         s.alertLevel = clamp(s.alertLevel + dt * 0.45, 0, 1);
         if (s.state === "patrol") {
           s.state = "curious";
@@ -2981,41 +3047,75 @@
         }
       }
 
+      let targetX = s.x;
+      let targetY = s.y;
       if (s.state === "curious" || s.state === "alert") {
         s.stateTimer -= dt;
-        const dx = s.investigateX - s.x;
-        const dy = s.investigateY - s.y;
-        const moveSpd = s.state === "alert" ? 88 : 66;
-        if (Math.abs(dx) > 12) {
-          s.vx = lerp(s.vx, Math.sign(dx) * moveSpd, 1 - Math.exp(-dt * 4.5));
-          s.facing = Math.sign(dx);
-        } else {
-          s.vx *= Math.exp(-dt * 4.5);
-        }
-        s.y = lerp(s.y, clamp(s.investigateY - 8, 590, 695), 1 - Math.exp(-dt * 2.4));
-        const targetEye = Math.atan2(dy, dx);
-        s.eyeAngle = lerp(s.eyeAngle, targetEye, 1 - Math.exp(-dt * 6.0));
-
+        targetX = s.investigateX;
+        targetY = clamp(s.investigateY - 8, 410, 695);
+        const dx = targetX - s.x;
+        const dy = targetY - s.y;
+        const d = Math.hypot(dx, dy) || 1;
+        const moveSpd = s.state === "alert" ? 105 : 74;
+        const desiredVx = d > 12 ? (dx / d) * moveSpd : 0;
+        const desiredVy = d > 12 ? (dy / d) * moveSpd : 0;
+        s.vx = lerp(s.vx, desiredVx, 1 - Math.exp(-dt * 4.5));
+        s.vy = lerp(s.vy, desiredVy, 1 - Math.exp(-dt * 4.5));
+        s.eyeAngle = lerp(s.eyeAngle, Math.atan2(dy, dx), 1 - Math.exp(-dt * 6.0));
         if (s.stateTimer <= 0) {
           s.state = "patrol";
         }
       } else {
-        // Calm central walkway patrol
+        // Continuous smooth parametric patrol path
         s.alertLevel = Math.max(0, s.alertLevel - dt * 0.28);
-        s.vx = lerp(s.vx, s.facing * s.speed, 1 - Math.exp(-dt * 3.0));
-        if (s.x >= s.patrolMaxX) {
-          s.x = s.patrolMaxX;
-          s.facing = -1;
-        } else if (s.x <= s.patrolMinX) {
-          s.x = s.patrolMinX;
-          s.facing = 1;
+        s.pathT += s.pathSpeed * dt;
+        const target = sampleSentryPath(s);
+        const dx = target.x - s.x;
+        const dy = target.y - s.y;
+        s.vx = lerp(s.vx, dx * 2.8, 1 - Math.exp(-dt * 4.0));
+        s.vy = lerp(s.vy, dy * 2.8, 1 - Math.exp(-dt * 4.0));
+        if (Math.hypot(s.vx, s.vy) > 4) {
+          s.eyeAngle = lerp(s.eyeAngle, Math.atan2(s.vy, s.vx), 1 - Math.exp(-dt * 3.5));
         }
-        s.y = lerp(s.y, s.baseY + Math.sin(time * 1.45 + s.phase) * 9, 1 - Math.exp(-dt * 3.0));
-        s.eyeAngle = lerp(s.eyeAngle, s.facing >= 0 ? 0.18 : Math.PI - 0.18, 1 - Math.exp(-dt * 4.0));
       }
 
-      s.x += s.vx * dt;
-      s.x = clamp(s.x, 470, 1130);
+      s.x = clamp(s.x + s.vx * dt, 470, 1130);
+      s.y = clamp(s.y + s.vy * dt, 395, 705);
+      if (Math.abs(s.vx) > 6) s.facing = s.vx >= 0 ? 1 : -1;
+
+      // Dynamic animated sprite kinematics: pitch tilt, fin cycle, core spin
+      const spd = Math.hypot(s.vx, s.vy);
+      s.tilt = lerp(s.tilt, clamp(s.vy / 260, -0.32, 0.32), 1 - Math.exp(-dt * 6));
+      s.finPhase += dt * (3.6 + (spd / 55) * 2.8 + (s.state === "alert" ? 3.5 : 0));
+      s.coreRot += dt * (s.state === "alert" ? 4.2 : s.state === "curious" ? 2.1 : 0.9);
+
+      // Update trailing multi-segment energy tail
+      s.tail[0].x = s.x - s.facing * 12;
+      s.tail[0].y = s.y + 4;
+      for (let i = 1; i < s.tail.length; i++) {
+        const prev = s.tail[i - 1];
+        const cur = s.tail[i];
+        cur.x -= s.facing * 24 * dt;
+        cur.y += Math.sin(time * 5.4 - i * 1.1 + s.phase) * 18 * dt;
+        const tdx = cur.x - prev.x;
+        const tdy = cur.y - prev.y;
+        const td = Math.hypot(tdx, tdy) || 0.001;
+        cur.x = prev.x + (tdx / td) * 8.5;
+        cur.y = prev.y + (tdy / td) * 8.5;
+      }
+
+      // Subtle thruster cavitation bubbles while patrolling
+      s.bubbleTimer -= dt * (0.8 + (spd / 60));
+      if (s.bubbleTimer <= 0) {
+        s.bubbleTimer = 0.38 + Math.random() * 0.35;
+        bubbles.push({
+          x: s.x - s.facing * 16 + (Math.random() - 0.5) * 6,
+          y: s.y + 6 + (Math.random() - 0.5) * 6,
+          r: 1.4 + Math.random() * 2.4,
+          vy: 28 + Math.random() * 28,
+          phase: Math.random() * Math.PI * 2,
+        });
+      }
     }
   }
 
@@ -3035,6 +3135,21 @@
       const sx = s.x;
       const sy = s.y + bobY;
 
+      // 0. Trailing animated segmented energy-tail behind sentry
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.lineCap = "round";
+      for (let i = 1; i < s.tail.length; i++) {
+        const k = 1 - i / s.tail.length;
+        ctx.strokeStyle = rgba(col, k * 0.65);
+        ctx.lineWidth = 4.2 * k + 1.2;
+        ctx.beginPath();
+        ctx.moveTo(s.tail[i - 1].x, s.tail[i - 1].y + bobY * (1 - i * 0.15));
+        ctx.lineTo(s.tail[i].x, s.tail[i].y + bobY * (1 - i * 0.15));
+        ctx.stroke();
+      }
+      ctx.restore();
+
       // 1. Expanding sound-listening ripple arcs around sentry
       ctx.save();
       ctx.globalCompositeOperation = "lighter";
@@ -3050,7 +3165,7 @@
       }
       ctx.restore();
 
-      // 2. Soft ambient status glow + sweeping downward walkway scanner cone
+      // 2. Soft ambient status glow + sweeping scanner cone
       drawGlow(ctx, sx, sy, s.state === "alert" ? 72 : 54, col, 0.32 * activeMood.glowBoost);
 
       ctx.save();
@@ -3075,23 +3190,24 @@
       ctx.fill();
       ctx.restore();
 
-      // 3. Sculpted bronze-slate underwater sentry chassis
+      // 3. Sculpted bronze-slate underwater sentry chassis with tilt & articulated fins
       ctx.save();
       ctx.translate(sx, sy);
+      ctx.rotate(s.tilt);
 
-      // Gentle undulating side acoustic ear-fins
-      const finWave = Math.sin(time * 4.2 + s.phase) * 0.18;
+      // Animated flapping side acoustic ear-fins
+      const finWave = Math.sin(s.finPhase) * 0.28;
       for (const side of [-1, 1]) {
         ctx.save();
         ctx.translate(side * 16, -2);
-        ctx.rotate(side * (0.28 + finWave));
-        ctx.strokeStyle = rgba(col, 0.72);
-        ctx.fillStyle = "rgba(18, 42, 66, 0.85)";
+        ctx.rotate(side * (0.24 + finWave));
+        ctx.strokeStyle = rgba(col, 0.78);
+        ctx.fillStyle = "rgba(18, 42, 66, 0.88)";
         ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.moveTo(0, -6);
-        ctx.quadraticCurveTo(side * 14, -4, side * 12, 8);
-        ctx.quadraticCurveTo(side * 4, 10, 0, 5);
+        ctx.quadraticCurveTo(side * 16, -5, side * 14, 9);
+        ctx.quadraticCurveTo(side * 5, 11, 0, 5);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
@@ -3104,7 +3220,7 @@
       bodyGrad.addColorStop(0.65, "rgb(26, 48, 72)");
       bodyGrad.addColorStop(1, "rgb(10, 22, 38)");
       ctx.fillStyle = bodyGrad;
-      ctx.strokeStyle = rgba(lerpRGB([160, 198, 220], col, 0.45), 0.75);
+      ctx.strokeStyle = rgba(lerpRGB([160, 198, 220], col, 0.45), 0.78);
       ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.arc(0, 0, 16, Math.PI, 0, false);
@@ -3113,6 +3229,18 @@
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+
+      // Rotating internal rune-core ring around visor
+      ctx.save();
+      ctx.translate(0, 1);
+      ctx.rotate(s.coreRot);
+      ctx.strokeStyle = rgba(col, 0.65);
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 5]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 10.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
 
       // Top acoustic listening antenna mast
       ctx.strokeStyle = rgba(col, 0.78);
