@@ -4214,7 +4214,69 @@
     g.textAlign = "left";
 
     if (bpLinksEl) {
-      bpLinksEl.textContent = panto.visible ? `LINKS 19 · ${panto.mode.toUpperCase()}` : "LINKS OFF";
+      bpLinksEl.textContent = tracer.active
+        ? `TRACE · ${projection.pattern.toUpperCase()}`
+        : panto.visible
+          ? `LINKS 19 · ${panto.mode.toUpperCase()}`
+          : "LINKS OFF";
+    }
+
+    // 8. Interactive Tracing Pointer Mode overlay (target guide, color-coded ink & stylus crosshair)
+    if (tracer.active || tracer.strokes.length > 0) {
+      const cx = BP_W * 0.5;
+      const cy = BP_H * 0.5;
+      const half = BP_H * 0.44;
+
+      // Dashed target pattern guide outline
+      if (tracer.active && tracer.targetPts.length > 1) {
+        g.save();
+        g.fillStyle = rgba(secondary, 0.55);
+        for (let i = 0; i < tracer.targetPts.length; i++) {
+          const [tx, ty] = tracer.targetPts[i];
+          g.beginPath();
+          g.arc(cx + tx * half, cy + ty * half, i === 0 ? 4.2 : 1.7, 0, Math.PI * 2);
+          g.fill();
+        }
+        // Soft start ring pulse at first template point
+        const [sx, sy] = tracer.targetPts[0];
+        g.strokeStyle = rgba(secondary, 0.65 + 0.3 * Math.sin(time * 4));
+        g.lineWidth = 1.6;
+        g.beginPath();
+        g.arc(cx + sx * half, cy + sy * half, 8 + Math.sin(time * 3.5) * 2.5, 0, Math.PI * 2);
+        g.stroke();
+        g.restore();
+      }
+
+      // Live accuracy color-coded traced ink strokes
+      drawTracedStrokes(g, cx, cy, half, 3.2, 0.95);
+
+      // Precision glowing tracing stylus crosshair pointer
+      if (tracer.active && tracer.hovering) {
+        const px = cx + tracer.nx * half;
+        const py = cy + tracer.ny * half;
+        const onPath = nearestTargetDist(tracer.nx, tracer.ny) <= 0.16;
+        const pCol = tracer.drawing
+          ? onPath
+            ? [96, 255, 224]
+            : [255, 168, 108]
+          : [224, 248, 255];
+
+        g.save();
+        g.strokeStyle = rgba(pCol, 0.95);
+        g.lineWidth = 1.8;
+        g.beginPath();
+        g.arc(px, py, tracer.drawing ? 6 : 8.5, 0, Math.PI * 2);
+        g.moveTo(px - 14, py); g.lineTo(px - 4, py);
+        g.moveTo(px + 4, py); g.lineTo(px + 14, py);
+        g.moveTo(px, py - 14); g.lineTo(px, py - 4);
+        g.moveTo(px, py + 4); g.lineTo(px, py + 14);
+        g.stroke();
+        g.fillStyle = rgba(pCol, 0.98);
+        g.beginPath();
+        g.arc(px, py, 2.2, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+      }
     }
   }
 
@@ -4225,8 +4287,294 @@
   }
   btnBpToggle?.addEventListener("click", toggleBlueprint);
 
-  // Clicking on the miniature blueprint navigates the diver (or moves Master node in Manual mode)
+  // =========================================================================
+  // INTERACTIVE TRACING POINTER & BLUEPRINT ACCURACY SCORING
+  // =========================================================================
+
+  const btnTraceMode = document.getElementById("btn-trace-mode");
+  const btnTraceClear = document.getElementById("btn-trace-clear");
+  const bpScoreEl = document.getElementById("bp-score");
+
+  const tracer = {
+    active: false,
+    drawing: false,
+    hovering: false,
+    nx: 0,           // normalized pointer inside blueprint pattern (-1..1)
+    ny: 0,
+    strokes: [],     // array of strokes; each point: { x, y, err, good }
+    activeStroke: null,
+    targetPts: [],   // dense sampled target template points in (-1..1)
+    accuracy: 0,
+    coverage: 0,
+    celebrated: false,
+    lastHitDist: 0,
+  };
+
+  // Sample crisp geometric target templates in normalized (-1..1) space
+  function samplePolyline(pts, perSeg = 14) {
+    const out = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x1, y1] = pts[i];
+      const [x2, y2] = pts[i + 1];
+      for (let s = 0; s < perSeg; s++) {
+        const t = s / perSeg;
+        out.push([lerp(x1, x2, t), lerp(y1, y2, t)]);
+      }
+    }
+    out.push([...pts[pts.length - 1]]);
+    return out;
+  }
+
+  function buildTargetTemplate(pattern) {
+    const pts = [];
+    if (pattern === "live") {
+      // Sanctuary Arch + concentric keystone circle
+      const arch = [];
+      arch.push([-0.62, 0.72]);
+      for (let i = 0; i <= 24; i++) {
+        const a = Math.PI + (Math.PI * i) / 24;
+        arch.push([Math.cos(a) * 0.62, -0.08 + Math.sin(a) * 0.64]);
+      }
+      arch.push([0.62, 0.72]);
+      pts.push(...samplePolyline(arch, 3));
+      for (let i = 0; i <= 32; i++) {
+        const a = (Math.PI * 2 * i) / 32;
+        pts.push([Math.cos(a) * 0.28, -0.08 + Math.sin(a) * 0.28]);
+      }
+    } else if (pattern === "astrolabe") {
+      // Celestial outer ring + inscribed triangle
+      for (let i = 0; i <= 48; i++) {
+        const a = (Math.PI * 2 * i) / 48;
+        pts.push([Math.cos(a) * 0.76, Math.sin(a) * 0.76]);
+      }
+      const tri = [];
+      for (let k = 0; k <= 3; k++) {
+        const a = -Math.PI * 0.5 + (Math.PI * 2 * k) / 3;
+        tri.push([Math.cos(a) * 0.76, Math.sin(a) * 0.76]);
+      }
+      pts.push(...samplePolyline(tri, 16));
+    } else if (pattern === "lattice") {
+      // Sacred hexagon + horizontal/vertical axes
+      const hex = [];
+      for (let k = 0; k <= 6; k++) {
+        const a = (Math.PI * 2 * k) / 6;
+        hex.push([Math.cos(a) * 0.76, Math.sin(a) * 0.76]);
+      }
+      pts.push(...samplePolyline(hex, 11));
+      pts.push(...samplePolyline([[-0.76, 0], [0.76, 0]], 16));
+      pts.push(...samplePolyline([[0, -0.66], [0, 0.66]], 14));
+    } else {
+      // Undulating sonar bathymetry double loop
+      for (let i = 0; i <= 54; i++) {
+        const a = (Math.PI * 2 * i) / 54;
+        const wob = 0.72 + 0.14 * Math.sin(a * 3);
+        pts.push([Math.cos(a) * wob, Math.sin(a) * wob]);
+      }
+      for (let i = 0; i <= 32; i++) {
+        const a = (Math.PI * 2 * i) / 32;
+        pts.push([Math.cos(a) * 0.34, Math.sin(a) * 0.34]);
+      }
+    }
+    return pts;
+  }
+
+  function nearestTargetDist(nx, ny) {
+    let best = Infinity;
+    for (let i = 0; i < tracer.targetPts.length; i++) {
+      const d = Math.hypot(nx - tracer.targetPts[i][0], ny - tracer.targetPts[i][1]);
+      if (d < best) best = d;
+    }
+    return best;
+  }
+
+  function updateTraceScore() {
+    const tol = 0.16; // forgiving yet rewarding tolerance in normalized units
+    const allPts = [];
+    for (const st of tracer.strokes) {
+      for (const p of st) allPts.push(p);
+    }
+    if (allPts.length === 0 || tracer.targetPts.length === 0) {
+      tracer.accuracy = 0;
+      tracer.coverage = 0;
+      if (bpScoreEl) {
+        bpScoreEl.textContent = tracer.active ? "READY TO TRACE" : "ACC —";
+        bpScoreEl.classList.remove("is-great");
+      }
+      return;
+    }
+
+    // Precision: how tightly drawn points hug the target template
+    let precSum = 0;
+    for (const p of allPts) {
+      precSum += clamp(1 - Math.max(0, p.err - 0.03) / (tol * 1.45), 0, 1);
+    }
+    const precision = precSum / allPts.length;
+
+    // Coverage: how much of the target template has been traced close enough
+    let covered = 0;
+    const step = 1;
+    for (let i = 0; i < tracer.targetPts.length; i += step) {
+      const [tx, ty] = tracer.targetPts[i];
+      let hit = false;
+      for (let j = 0; j < allPts.length; j += 1) {
+        if (Math.hypot(allPts[j].x - tx, allPts[j].y - ty) <= tol) {
+          hit = true;
+          break;
+        }
+      }
+      if (hit) covered++;
+    }
+    const coverage = covered / Math.ceil(tracer.targetPts.length / step);
+
+    tracer.accuracy = Math.round(precision * 100);
+    tracer.coverage = Math.round(coverage * 100);
+
+    if (bpScoreEl) {
+      const rank =
+        coverage >= 0.84 && precision >= 0.78
+          ? "MASTER"
+          : coverage >= 0.68
+            ? "ALIGNED"
+            : `${tracer.coverage}% COV`;
+      bpScoreEl.textContent = `ACC ${tracer.accuracy}% · ${rank}`;
+      bpScoreEl.classList.toggle("is-great", coverage >= 0.82 && precision >= 0.72);
+    }
+
+    // Celebratory bioluminescent bloom when pattern reproduction crosses 82% coverage!
+    if (!tracer.celebrated && coverage >= 0.82) {
+      tracer.celebrated = true;
+      spawnPulse(panto.nodes.center.x, panto.nodes.center.y, 1.45);
+      playPulseChime(0.8);
+      setTimeout(() => playPulseChime(0.55), 180);
+    }
+  }
+
+  function clearTraces() {
+    tracer.strokes = [];
+    tracer.activeStroke = null;
+    tracer.celebrated = false;
+    updateTraceScore();
+  }
+
+  function toggleTraceMode() {
+    tracer.active = !tracer.active;
+    bpCard?.classList.toggle("is-tracing", tracer.active);
+    btnTraceMode?.classList.toggle("is-on", tracer.active);
+    btnTraceMode?.setAttribute("aria-pressed", String(tracer.active));
+    if (tracer.active) {
+      tracer.targetPts = buildTargetTemplate(projection.pattern);
+      // Expand blueprint if collapsed
+      if (bpCard?.classList.contains("is-collapsed")) toggleBlueprint();
+      setPantoMode("manual");
+    } else {
+      tracer.drawing = false;
+      tracer.activeStroke = null;
+    }
+    updateTraceScore();
+  }
+
+  btnTraceMode?.addEventListener("click", toggleTraceMode);
+  btnTraceClear?.addEventListener("click", clearTraces);
+
+  // Convert client pointer event to normalized (-1..1) centered inside blueprint square
+  function bpEventToNorm(e) {
+    const rect = bpCanvas.getBoundingClientRect();
+    const px = ((e.clientX - rect.left) / rect.width) * BP_W;
+    const py = ((e.clientY - rect.top) / rect.height) * BP_H;
+    const cx = BP_W * 0.5;
+    const cy = BP_H * 0.5;
+    const half = BP_H * 0.44;
+    return {
+      nx: clamp((px - cx) / half, -1.2, 1.2),
+      ny: clamp((py - cy) / half, -1.05, 1.05),
+      px,
+      py,
+    };
+  }
+
+  function recordTracePoint(nx, ny) {
+    if (!tracer.activeStroke) return;
+    const prev = tracer.activeStroke[tracer.activeStroke.length - 1];
+    if (prev && Math.hypot(nx - prev.x, ny - prev.y) < 0.025) return;
+    const err = nearestTargetDist(nx, ny);
+    tracer.lastHitDist = err;
+    tracer.activeStroke.push({ x: nx, y: ny, err, good: err <= 0.16 });
+    updateTraceScore();
+  }
+
+  // Draw traced strokes inside either the miniature blueprint or giant wall projections!
+  function drawTracedStrokes(g, cx, cy, half, lwScale, alpha) {
+    if (tracer.strokes.length === 0) return;
+    g.save();
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    for (const st of tracer.strokes) {
+      if (st.length < 2) continue;
+      for (let i = 1; i < st.length; i++) {
+        const a = st[i - 1];
+        const b = st[i];
+        const col = b.good ? [92, 255, 224] : [255, 168, 108];
+        g.strokeStyle = rgba(col, alpha * 0.92);
+        g.lineWidth = lwScale * (b.good ? 1.0 : 0.85);
+        g.beginPath();
+        g.moveTo(cx + a.x * half, cy + a.y * half);
+        g.lineTo(cx + b.x * half, cy + b.y * half);
+        g.stroke();
+      }
+    }
+    g.restore();
+  }
+
+  // Initialize default target template right away
+  tracer.targetPts = buildTargetTemplate("live");
+
+  // Blueprint pointer controls (Trace Mode draws accurately; normal mode navigates diver!)
+  bpCanvas?.addEventListener("pointermove", (e) => {
+    const pos = bpEventToNorm(e);
+    tracer.nx = pos.nx;
+    tracer.ny = pos.ny;
+    tracer.hovering = true;
+
+    if (tracer.active) {
+      // Gently steer the real pantograph MASTER hub live to follow the tracing stylus!
+      panto.nodes.center.tx = clamp(800 + pos.nx * 240, 460, 1140);
+      panto.nodes.center.ty = clamp(442 + pos.ny * 160, 220, 650);
+      if (tracer.drawing) {
+        recordTracePoint(pos.nx, pos.ny);
+      }
+    }
+  });
+
+  bpCanvas?.addEventListener("pointerleave", () => {
+    tracer.hovering = false;
+    tracer.drawing = false;
+    tracer.activeStroke = null;
+  });
+
+  bpCanvas?.addEventListener("pointerup", () => {
+    tracer.drawing = false;
+    tracer.activeStroke = null;
+  });
+
+  bpCanvas?.addEventListener("pointercancel", () => {
+    tracer.drawing = false;
+    tracer.activeStroke = null;
+  });
+
   bpCanvas?.addEventListener("pointerdown", (e) => {
+    if (tracer.active) {
+      const pos = bpEventToNorm(e);
+      tracer.nx = pos.nx;
+      tracer.ny = pos.ny;
+      tracer.drawing = true;
+      tracer.activeStroke = [];
+      tracer.strokes.push(tracer.activeStroke);
+      recordTracePoint(pos.nx, pos.ny);
+      bpCanvas.setPointerCapture?.(e.pointerId);
+      playPulseChime(clamp((pos.nx + 1) * 0.5, 0.1, 0.9));
+      return;
+    }
+
     const rect = bpCanvas.getBoundingClientRect();
     const wx = clamp(((e.clientX - rect.left) / rect.width) * WORLD_W, 180, WORLD_W - 180);
     const wy = clamp(((e.clientY - rect.top) / rect.height) * WORLD_H, 90, 740);
@@ -4270,6 +4618,8 @@
     for (const btn of projPatternBtns) {
       btn.classList.toggle("is-active", btn.dataset.pattern === pat);
     }
+    tracer.targetPts = buildTargetTemplate(pat);
+    clearTraces();
     spawnPulse(panto.nodes.center.x, panto.nodes.center.y, 0.65);
     playPulseChime(0.5);
   }
@@ -4510,6 +4860,11 @@
       g.beginPath();
       g.arc(0, 0, 5, 0, Math.PI * 2);
       g.fill();
+    }
+
+    // Live transfer of the player's traced blueprint strokes straight onto the giant walls!
+    if (tracer.strokes.length > 0) {
+      drawTracedStrokes(g, 0, 0, r * 0.92, 3.6, intensity * 0.95);
     }
 
     // Subtle traveling optical scan bar sweeping across the projected wall mural
@@ -5146,6 +5501,10 @@
     } else if (k === "q" || code === "KeyQ") {
       const next = projPatternOrder[(projPatternOrder.indexOf(projection.pattern) + 1) % projPatternOrder.length];
       setProjectionPattern(next);
+    } else if (k === "r" || code === "KeyR") {
+      toggleTraceMode();
+    } else if (k === "c" || code === "KeyC") {
+      clearTraces();
     }
   });
 
