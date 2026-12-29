@@ -2823,6 +2823,42 @@
   // =========================================================================
 
   const keys = new Set();
+  const keyCodes = new Set();
+  const keycapEls = {
+    up: document.querySelector('kbd[data-dir="up"]'),
+    down: document.querySelector('kbd[data-dir="down"]'),
+    left: document.querySelector('kbd[data-dir="left"]'),
+    right: document.querySelector('kbd[data-dir="right"]'),
+  };
+
+  function getMoveInput() {
+    const left = keys.has("arrowleft") || keys.has("a") || keyCodes.has("ArrowLeft") || keyCodes.has("KeyA");
+    const right = keys.has("arrowright") || keys.has("d") || keyCodes.has("ArrowRight") || keyCodes.has("KeyD");
+    const up = keys.has("arrowup") || keys.has("w") || keyCodes.has("ArrowUp") || keyCodes.has("KeyW");
+    const down = keys.has("arrowdown") || keys.has("s") || keyCodes.has("ArrowDown") || keyCodes.has("KeyS");
+
+    keycapEls.left?.classList.toggle("is-pressed", left);
+    keycapEls.right?.classList.toggle("is-pressed", right);
+    keycapEls.up?.classList.toggle("is-pressed", up);
+    keycapEls.down?.classList.toggle("is-pressed", down);
+
+    let dx = 0;
+    let dy = 0;
+    if (left) dx -= 1;
+    if (right) dx += 1;
+    if (up) dy -= 1;
+    if (down) dy += 1;
+    return { dx, dy };
+  }
+
+  function clearInputKeys() {
+    keys.clear();
+    keyCodes.clear();
+    keycapEls.left?.classList.remove("is-pressed");
+    keycapEls.right?.classList.remove("is-pressed");
+    keycapEls.up?.classList.remove("is-pressed");
+    keycapEls.down?.classList.remove("is-pressed");
+  }
 
   const player = {
     x: 800,
@@ -2883,12 +2919,7 @@
 
   function triggerDash() {
     if (player.dashCooldown > 0 || paused) return;
-    let dx = 0;
-    let dy = 0;
-    if (keys.has("arrowleft") || keys.has("a")) dx -= 1;
-    if (keys.has("arrowright") || keys.has("d")) dx += 1;
-    if (keys.has("arrowup") || keys.has("w")) dy -= 1;
-    if (keys.has("arrowdown") || keys.has("s")) dy += 1;
+    let { dx, dy } = getMoveInput();
 
     if (dx === 0 && dy === 0) {
       if (player.targetX !== null && player.targetY !== null) {
@@ -2935,13 +2966,10 @@
     player.pulsePose = Math.max(0, player.pulsePose - dt * 1.9);
     player.targetRingAlpha = Math.max(0, player.targetRingAlpha - dt * 0.65);
 
-    // Direct keyboard swim input
-    let ix = 0;
-    let iy = 0;
-    if (keys.has("arrowleft") || keys.has("a")) ix -= 1;
-    if (keys.has("arrowright") || keys.has("d")) ix += 1;
-    if (keys.has("arrowup") || keys.has("w")) iy -= 1;
-    if (keys.has("arrowdown") || keys.has("s")) iy += 1;
+    // Direct keyboard swim input (Arrow keys + WASD via both key and physical code)
+    const move = getMoveInput();
+    let ix = move.dx;
+    let iy = move.dy;
 
     const usingKeys = ix !== 0 || iy !== 0;
     if (usingKeys) {
@@ -3698,38 +3726,58 @@
 
   btnAudio.addEventListener("click", toggleAudio);
 
-  // Keyboard movement & shortcuts
+  // Keyboard movement (WASD + Arrow keys) & shortcuts
   window.addEventListener("keydown", (e) => {
     if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
     const k = e.key.toLowerCase();
-    if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) {
+    const code = e.code;
+
+    if (
+      ["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k) ||
+      ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(code)
+    ) {
       e.preventDefault();
     }
-    if (k === "shift") {
+
+    if (k === "shift" || code === "ShiftLeft" || code === "ShiftRight") {
       if (!e.repeat) triggerDash();
       return;
     }
+
     keys.add(k);
+    keyCodes.add(code);
+    getMoveInput(); // Immediate keycap feedback even on first frame
+
     if (e.repeat) return;
-    if (k === " ") {
+    if (k === " " || code === "Space") {
       togglePause();
-    } else if (k === "p" || k === "e") {
+    } else if (k === "p" || k === "e" || code === "KeyP" || code === "KeyE") {
       triggerPlayerPulse();
-    } else if (k === "m") {
+    } else if (k === "m" || code === "KeyM") {
       const next = moodOrder[(moodOrder.indexOf(targetMoodKey) + 1) % moodOrder.length];
       setMood(next);
-    } else if (k === "v") {
+    } else if (k === "v" || code === "KeyV") {
       toggleAudio();
-    } else if (k === "h") {
+    } else if (k === "h" || code === "KeyH") {
       toggleHud();
     }
   });
 
   window.addEventListener("keyup", (e) => {
     keys.delete(e.key.toLowerCase());
+    keyCodes.delete(e.code);
+    getMoveInput();
   });
 
-  window.addEventListener("blur", () => {
-    keys.clear();
+  window.addEventListener("blur", clearInputKeys);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearInputKeys();
+  });
+
+  // Return focus cleanly after mouse clicks on HUD buttons so Space/Arrows always control the game
+  document.querySelectorAll("button").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      if (e.detail > 0) btn.blur();
+    });
   });
 })();
